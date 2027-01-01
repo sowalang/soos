@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #define RAM 0x40000000ULL
-#define RAM_SIZE 0x20000000ULL
+#define RAM_SIZE 0x30000000ULL
 #define APP 0x100000000ULL
 #define APP_SIZE 0x04000000ULL
 static uint8_t *ram, *app_mem;

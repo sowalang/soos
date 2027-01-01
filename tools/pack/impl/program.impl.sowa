@@ -1,0 +1,225 @@
+type Part
+  addr: Int
+  room: Int
+  code: Bool
+  data: Bytes
+
+// Miejsce, w którym program trzyma adresy funkcji z biblioteki, i numer pierwszej z nich w tablicy indirect.
+type Links
+  addr: Int
+  count: Int
+  first: Int
+
+type Range
+  addr: Int
+  size: Int
+
+type Macho
+  file: Bytes
+  parts: List<Part>
+  links: List<Links>
+  // Opisy zmiennych wątku, po 24 bajty, i instrukcje.
+  threads: List<Range>
+  code: List<Range>
+  symbols: Int
+  symbol_count: Int
+  strings: Int
+  indirect: Int
+  main: Int
+
+fn number(b: Bytes, from: Int, size: Int) -> Int
+  var x = 0
+  var i = size - 1
+  while i >= 0
+    x = x * 256 + at(b, from + i)
+    i = i - 1
+  return x
+
+fn to_little(x: Int, size: Int) -> Bytes
+  var out = []
+  var rest = x
+  while len(out) < size
+    out = out + [rest % 256]
+    rest = rest / 256
+  return bytes(out)
+
+// Tekst od podanego miejsca do zera.
+fn text_at(b: Bytes, from: Int) -> String
+  var end = from
+  while end < len(b) && at(b, end) != 0
+    end = end + 1
+  return to_text(slice(b, from, end)) as String or ""
+
+fn name_at(b: Bytes, from: Int) -> String
+  return text_at(slice(b, from, from + 16), 0)
+
+fn read_macho(b: Bytes) -> Macho | StrangeProgram
+  // 0xfeedfacf to 64-bitowy Mach-O, a 0x0100000c to ARM64.
+  if len(b) < 32 || number(b, 0, 4) != 4277009103 || number(b, 4, 4) != 16777228
+    return StrangeProgram
+  var m = Macho(file: b, parts: [], links: [], threads: [], code: [], symbols: 0, symbol_count: 0, strings: 0, indirect: 0, main: 0)
+  var text = 0
+  var k = 32
+  var left = number(b, 16, 4)
+  while left > 0
+    if k + 8 > len(b)
+      return StrangeProgram
+    size = number(b, k + 4, 4)
+    if size < 8 || k + size > len(b)
+      return StrangeProgram
+    command = number(b, k, 4)
+    // Polecenia formatu Mach-O: 25 to segment, 2 i 11 to tablice nazw, a 0x80000028 to miejsce main od początku __TEXT.
+    if command == 25
+      // Plik może być ucięty.
+      if size < 72 || number(b, k + 40, 8) + number(b, k + 48, 8) > len(b)
+        return StrangeProgram
+      name = name_at(b, k + 8)
+      if name == "__TEXT"
+        text = number(b, k + 24, 8)
+      m = with_segment(m, k, name)
+    if command == 2
+      m = m with symbols: number(b, k + 8, 4), symbol_count: number(b, k + 12, 4), strings: number(b, k + 16, 4)
+    if command == 11
+      m = m with indirect: number(b, k + 56, 4)
+    if command == 2147483688
+      m = m with main: text + number(b, k + 8, 8)
+    k = k + size
+    left = left - 1
+  return m
+
+fn with_segment(m: Macho, k: Int, name: String) -> Macho
+  b = m.file
+  room = number(b, k + 32, 8)
+  if name == "__PAGEZERO" || name == "__LINKEDIT" || room == 0
+    return m
+  from = number(b, k + 40, 8)
+  part = Part(addr: number(b, k + 24, 8), room: room, code: bit_and(number(b, k + 60, 4), 4) != 0, data: slice(b, from, from + number(b, k + 48, 8)))
+  var links = m.links
+  var threads = m.threads
+  var code = m.code
+  var i = 0
+  while i < number(b, k + 64, 4)
+    s = k + 72 + i * 80
+    kind = number(b, s + 64, 4) % 256
+    range = Range(addr: number(b, s + 32, 8), size: number(b, s + 40, 8))
+    // 6 i 7 to sekcje ze wskaźnikami do funkcji z systemu.
+    if kind == 6 || kind == 7
+      links = links + [Links(addr: range.addr, count: range.size / 8, first: number(b, s + 68, 4))]
+    if kind == 19
+      threads = threads + [range]
+    if name_at(b, s) == "__text"
+      code = code + [range]
+    i = i + 1
+  return m with parts: m.parts + [part], links: links, threads: threads, code: code
+
+fn symbol_name(m: Macho, i: Int) -> String
+  return text_at(m.file, m.strings + number(m.file, m.symbols + i * 16, 4))
+
+// Funkcje, które daje biblioteka.
+fn functions(m: Macho) -> Map<String, Int>
+  var out = empty_map()
+  var i = 0
+  while i < m.symbol_count
+    if bit_and(at(m.file, m.symbols + i * 16 + 4), 14) == 14
+      out = put(out, symbol_name(m, i), number(m.file, m.symbols + i * 16 + 8, 8))
+    i = i + 1
+  return out
+
+fn linked(part: Part, program: Macho, library: Map<String, Int>) -> Part | StrangeProgram
+  missing = get(library, "_missing") as Int or return StrangeProgram
+  var data = part.data
+  for group in program.links
+    if inside(Range(addr: group.addr, size: group.count * 8), part)
+      var i = 0
+      while i < group.count
+        symbol = number(program.file, program.indirect + (group.first + i) * 4, 4)
+        // Od 2^30 to znaczniki miejsc, które nie wskazują na funkcję z systemu.
+        if symbol < 1073741824
+          data = with_address(data, group.addr - part.addr + i * 8, get(library, symbol_name(program, symbol)) as Int or missing)
+        i = i + 1
+  for range in program.threads
+    if inside(range, part)
+      var at_range = 0
+      while at_range < range.size
+        data = with_address(data, range.addr - part.addr + at_range, get(library, "__tlv_bootstrap") as Int or missing)
+        at_range = at_range + 24
+  for range in program.code
+    if inside(range, part)
+      data = for_older_processors(data, range.addr - part.addr, range.size)
+  return part with data: data
+
+fn inside(range: Range, part: Part) -> Bool
+  return range.addr >= part.addr && range.addr + range.size <= part.addr + len(part.data)
+
+fn with_address(data: Bytes, from: Int, address: Int) -> Bytes
+  to = to_little(address, 8)
+  var out = data
+  var i = 0
+  while i < 8
+    out = replace_at(out, from + i, at(to, i))
+    i = i + 1
+  return out
+
+// Kompilator dla Apple Silicon używa ldapur i stlur, których nie mają serwery z Neoverse N1. Porządkują one pamięć między procesorami, a program w soos działa na jednym, więc wystarczą zwykłe ldur i stur.
+fn for_older_processors(data: Bytes, from: Int, size: Int) -> Bytes
+  var out = data
+  var i = from
+  while i < from + size
+    top = at(out, i + 3)
+    // Bity 29-24 to 011001, a bity 21, 11 i 10 to 0. Zwykłe instrukcje różnią się tylko bitami 29-24: 111000.
+    if top % 64 == 25 && bit_and(at(out, i + 2), 32) == 0 && bit_and(at(out, i + 1), 12) == 0
+      out = replace_at(out, i + 3, top / 64 * 64 + 56)
+    i = i + 4
+  return out
+
+fn image(program: Bytes, library: Bytes) -> Bytes | StrangeProgram | TooManyParts
+  app = try read_macho(program)
+  base = try read_macho(library)
+  begin = get(functions(base), "_begin") as Int or return StrangeProgram
+  if app.main == 0
+    return StrangeProgram
+  parts = (try connected(app, base)) + base.parts
+  if len(parts) > 8
+    return TooManyParts
+  var head = to_bytes("SOOS") + to_little(len(parts), 4) + to_little(begin, 8) + to_little(app.main, 8)
+  var data = bytes([])
+  for part in parts
+    head = head + to_little(part.addr, 8) + to_little(len(part.data), 4) + to_little(part.room, 4) + to_little(if_code(part.code), 4) + to_little(0, 4)
+    data = data + part.data
+  return with_zeros(head, 24 + 8 * 24) + data
+
+fn if_code(code: Bool) -> Int
+  if code
+    return 1
+  return 0
+
+fn connected(app: Macho, library: Macho) -> List<Part> | StrangeProgram
+  found = functions(library)
+  var parts = []
+  for part in app.parts
+    parts = parts + [try linked(part, app, found)]
+  return parts
+
+fn with_zeros(data: Bytes, size: Int) -> Bytes
+  if size <= len(data)
+    return data
+  var zeros = bytes([0])
+  while len(zeros) < size - len(data)
+    zeros = zeros + zeros
+  return data + slice(zeros, 0, size - len(data))
+
+fn flat(program: Bytes, library: Bytes, start: String) -> Flat | StrangeProgram
+  app = try read_macho(program)
+  parts = try connected(app, try read_macho(library))
+  if len(parts) == 0
+    return StrangeProgram
+  var main = app.main
+  if start != ""
+    main = get(functions(app), start) as Int or return StrangeProgram
+  first = at(parts, 0).addr
+  var memory = bytes([])
+  for part in parts
+    if part.addr < first + len(memory) || part.addr + part.room > first + 16777216
+      return StrangeProgram
+    memory = with_zeros(with_zeros(memory, part.addr - first) + part.data, part.addr - first + part.room)
+  return Flat(main: main, first: first, memory: memory)

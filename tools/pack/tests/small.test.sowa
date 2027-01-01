@@ -1,0 +1,40 @@
+fn start_of(name: String) -> Bytes
+  return with_zeros(to_bytes(name), 16)
+
+fn section(name: String, addr: Int, size: Int, kind: Int, first: Int) -> Bytes
+  return start_of(name) + start_of("__ANY") + to_little(addr, 8) + to_little(size, 8) + with_zeros(bytes([]), 16) + to_little(kind, 4) + to_little(first, 4) + to_little(0, 8)
+
+fn segment(name: String, addr: Int, room: Int, place: List<Int>, rights: Int, sections: List<Bytes>) -> Bytes
+  var out = to_little(25, 4) + to_little(72 + 80 * len(sections), 4) + start_of(name) + to_little(addr, 8) + to_little(room, 8)
+  out = out + to_little(at(place, 0), 8) + to_little(at(place, 1), 8) + to_little(7, 4) + to_little(rights, 4) + to_little(len(sections), 4) + to_little(0, 4)
+  for s in sections
+    out = out + s
+  return out
+
+fn symbol(name: Int, kind: Int, address: Int) -> Bytes
+  return to_little(name, 4) + bytes([kind, 1, 0, 0]) + to_little(address, 8)
+
+fn code_of_small() -> Bytes
+  desc ldapur i stlur, które trzeba zamienić, i trzy podobne instrukcje, których nie wolno ruszyć.
+  return bytes([37, 81, 95, 153, 32, 0, 0, 217, 32, 0, 96, 153, 32, 4, 64, 153, 32, 0, 64, 185])
+
+fn small() -> Bytes
+  desc Najmniejszy program Mach-O, który ma wszystko, co czyta pack: kod, adresy funkcji z systemu, zmienne wątku i nazwy.
+  base = 4294967296
+  text = segment("__TEXT", base, 8192, [1024, 20], 5, [section("__text", base, 20, 2147484672, 0)])
+  data = segment("__DATA", base + 12288, 4096, [1100, 72], 3, [section("__got", base + 12288, 24, 6, 1), section("__thread_vars", base + 12312, 48, 19, 0)])
+  commands = [segment("__PAGEZERO", 0, base, [0, 0], 0, []), text, data, segment("__EMPTY", base + 65536, 0, [0, 0], 3, []), segment("__LINKEDIT", base + 65536, 4096, [1200, 179], 1, [])]
+  tables = [to_little(2, 4) + to_little(24, 4) + to_little(1200, 4) + to_little(6, 4) + to_little(1320, 4) + to_little(80, 4), with_zeros(to_little(11, 4) + to_little(80, 4) + with_zeros(bytes([]), 48) + to_little(1296, 4) + to_little(4, 4), 80)]
+  start = to_little(2147483688, 4) + to_little(24, 4) + to_little(8, 8) + to_little(0, 8)
+  var all = bytes([])
+  for command in commands + tables + [start]
+    all = all + command
+  head = to_little(4277009103, 4) + to_little(16777228, 4) + to_little(0, 4) + to_little(2, 4) + to_little(8, 4) + to_little(len(all), 4) + to_little(0, 8)
+  names = symbol(1, 15, base + 256) + symbol(8, 15, base + 512) + symbol(17, 15, base + 768) + symbol(33, 15, base + 1024) + symbol(40, 1, 0) + symbol(49, 15, base + 4)
+  // Numery funkcji w __got: pierwszy jest dla innej sekcji, potem _write, nieznana funkcja i znacznik bez funkcji.
+  order_of_names = to_little(0, 4) + to_little(3, 4) + to_little(4, 4) + to_little(2147483648, 4)
+  var strings = bytes([0])
+  for name in ["_begin", "_missing", "__tlv_bootstrap", "_write", "_unknown", "_efi_main"]
+    strings = strings + to_bytes(name) + bytes([0])
+  with_data = with_zeros(with_zeros(head + all, 1024) + code_of_small(), 1100) + with_zeros(bytes([]), 72)
+  return with_zeros(with_data, 1200) + names + order_of_names + with_zeros(bytes([]), 8) + strings

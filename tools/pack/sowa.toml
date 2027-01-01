@@ -1,6 +1,9 @@
 [project]
 name = "pack"
 
+[libraries]
+lms = { path = "../../libraries/lms" }
+
 [resources]
 files = { type = "Files", dir = "." }
 

@@ -1,0 +1,26 @@
+fn with_resources(text: String) -> String
+  return "[project]\nname = \"site\"\n\n[resources]\n" + text
+
+test Strona, zegar i losowość są w porządku, a komentarze i zasoby do testów się nie liczą
+  toml = with_resources("# strona\nweb   = { static = \"impl/public\", type=\"Server\" , listen = \"0.0.0.0:8080\" }\nclock = { type = \"Clock\" }\n\n[resources.test]\ndb = { type = \"Db\" }\n")
+  read_project(toml) == Project(name: "site", ports: [8080])
+  read_project("[project]\nname=\"a-1\"\n") == Project(name: "a-1", ports: [])
+
+test Serwer, którego nie byłoby widać z sieci, odpada
+  for listen in ["127.0.0.1:80", "0.0.0.0:0", "0.0.0.0:65536", "0.0.0.0:7070", "0.0.0.0", "0.0.0.0:80x", ""]
+    read_project(with_resources("web = { type = \"Server\", listen = \"" + listen + "\" }")) is Unfit
+  read_project(with_resources("web = { type = \"Server\" }")) is Unfit
+
+test Nie da się przemycić zasobu w innym zapisie
+  read_project(with_resources("") + "[resources.db]\ntype = \"Db\"\n") is Unfit
+  read_project(with_resources("files = { dir = \"type\", type = \"Files\" }")) == Unfit(why: "soos nie ma jeszcze zasobu Files")
+  read_project(with_resources("x = 3")) is Unfit
+
+test Nazwa nie może dopisać nic do polecenia
+  for name in ["", "Site", "a b", "a +port:443", "../a", "1a"]
+    read_project("[project]\nname = \"" + name + "\"\n") is Unfit
+
+test Ostatni port, sekcje obok zasobów i listen bez wartości
+  read_project(with_resources("web = { type = \"Server\", listen = \"0.0.0.0:65535\" }")) == Project(name: "site", ports: [65535])
+  read_project(with_resources("") + "[resources.test.db]\ntype = \"Db\"\n\n[limits]\nmemory_mb = 64\n") == Project(name: "site", ports: [])
+  read_project(with_resources("web = { type = \"Server\", listen =")) is Unfit

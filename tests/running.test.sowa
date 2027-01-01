@@ -1,0 +1,37 @@
+test Jądro dostaje razem z programem porty, na których wolno mu słuchać
+  package = to_hex(to_bytes("deploy notes 1 port:80 folder:/notes port:443\nprogram"))
+  r = run_main(input: "package " + package + "\napprove notes\n")
+  r.errors == "start notes port:80 port:443 70726f6772616d\n"
+
+test Program, który padł na serwerze, rusza jeszcze raz w tej samej wersji
+  key = to_hex(lms.public_key(test_secret(), test_tree()))
+  first = to_hex(signed(0, "deploy shop 1 +port:80\na"))
+  second = to_hex(signed(1, "deploy shop 2 port:80\nb"))
+  r = run_main(input: "package " + first + "\npackage " + second + "\nstopped shop\nstopped inny\n", args: ["server", key])
+  r.errors == "start shop port:80 61\nstart shop port:80 62\nstart shop port:80 62\n"
+  contains(r.output, "Program shop przestał działać.") == true
+
+test W domu nie da się udawać jądra z klawiatury
+  package = to_hex(to_bytes("deploy notes 1\nprogram"))
+  r = run_main(input: "package " + package + "\napprove notes\nstopped notes\n")
+  r.errors == "start notes 70726f6772616d\n"
+
+test System pamięta trzy poprzednie wersje, więc setki aktualizacji nie zapchają pamięci
+  var system = new_system(Home)
+  for version in ["1", "2", "3", "4", "5", "6"]
+    system = run_line(receive(system, to_bytes("deploy shop " + version + "\nx")).system, "approve shop").system
+  app = get(system.apps, "shop") as App
+  app.previous.map(p => p.release.version) == [3, 4, 5]
+  app.running.release.version == 6
+
+test Kilka razy undo cofa po jednej wersji, aż do pierwszej
+  var system = new_system(Home)
+  run_line(system, "journal").output == "Dziennik jest pusty.\n"
+  for version in ["1", "2", "3"]
+    system = run_line(receive(system, to_bytes("deploy shop " + version + "\nx")).system, "approve shop").system
+  contains(run_line(system, "journal").output, "shop 3") == true
+  a = run_line(system, "undo shop")
+  a.output == "Wracam do shop 2.\n"
+  b = run_line(a.system, "undo shop")
+  b.output == "Wracam do shop 1.\n"
+  run_line(b.system, "undo shop").output == "To pierwsza wersja, nie ma do czego wrócić.\n"

@@ -1,0 +1,21 @@
+desc Czyta sowa.toml programu i układa z niego polecenie dla soos.
+why project.md#polecenie-z-sowatoml
+
+type Project
+  desc Nazwa programu i porty, na których słucha.
+
+  name: String
+  ports: List<Int>
+
+type ProjectError = Unfit(why: String)
+
+fn read_project(toml: String) -> Project | Unfit
+  desc Nazwa i porty z sowa.toml albo powód, dla którego ten program nie zadziała na soos.
+  why project.md#co-się-nie-nada
+
+  example read_project("[project]\nname = \"site\"\n[resources]\nweb = { type = \"Server\", listen = \"0.0.0.0:80\" }") == Project(name: "site", ports: [80])
+  example read_project("[project]\nname = \"site\"\n[resources]\ndb = { type = \"Db\" }") == Unfit(why: "soos nie ma jeszcze zasobu Db")
+
+fn order(project: Project, version: Int, agreed: List<Int>) -> String
+  desc Linia polecenia. Znak + dostają porty, których nie ma wśród agreed, czyli nowe dla człowieka.
+  example order(Project(name: "site", ports: [80, 81]), 3, [80]) == "deploy site 3 port:80 +port:81"

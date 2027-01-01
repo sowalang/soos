@@ -1,0 +1,57 @@
+// soos daje programowi tylko to. Files, Db, Http i reszta potrzebują rzeczy, których jeszcze nie ma.
+fn known(kind: String) -> Bool
+  return matches(kind, "^(Server|Clock|Random|Terminal)$")
+
+fn read_project(toml: String) -> Project | Unfit
+  var section = ""
+  var name = ""
+  var ports = []
+  for raw in split(toml, "\n")
+    line = trim(raw)
+    if starts_with(line, "[")
+      section = at(split(at(split(line, "]"), 0), "["), 1)
+      if starts_with(section, "resources.") && section != "resources.test" && not starts_with(section, "resources.test.")
+        return Unfit(why: "zapisz zasób " + section + " w jednym wierszu pod [resources]")
+    else if line != "" && not starts_with(line, "#")
+      if section == "project" && matches(line, "^name *=")
+        name = field("{" + line, "name")
+      if section == "resources"
+        kind = field(line, "type")
+        if not known(kind)
+          return Unfit(why: "soos nie ma jeszcze zasobu " + kind)
+        if kind == "Server"
+          port = port_of(field(line, "listen")) as Int or return Unfit(why: "serwer ma mieć w sowa.toml listen = \"0.0.0.0:PORT\", np. \"0.0.0.0:80\", bo inaczej nie widać go z sieci")
+          ports = ports + [port]
+  if not matches(name, "^[a-z][a-z0-9-]{0,30}$")
+    return Unfit(why: "nazwa programu w sowa.toml ma mieć najwyżej 31 małych liter, cyfr i myślników")
+  return Project(name: name, ports: ports)
+
+// Tekst w cudzysłowie po kluczu, np. field("{ type = \"Db\" }", "type") to Db. Bez takiego klucza pusty.
+fn field(line: String, key: String) -> String
+  parts = split(line, "\"")
+  var i = 0
+  while i + 1 < len(parts)
+    before = join(split(at(parts, i), " "), "")
+    if matches(before, "[{,]" + key + "=$")
+      return at(parts, i + 1)
+    i = i + 2
+  return ""
+
+type PortError = NoPort
+
+fn port_of(listen: String) -> Int | NoPort
+  if not matches(listen, "^0[.]0[.]0[.]0:[1-9][0-9]{0,4}$")
+    return NoPort
+  port = parse_int(at(split(listen, ":"), 1)) as Int or return NoPort
+  if port > 65535 || port == 7070
+    return NoPort
+  return port
+
+fn order(project: Project, version: Int, agreed: List<Int>) -> String
+  var line = "deploy " + project.name + " " + to_string(version)
+  for port in project.ports
+    if len(agreed.filter(p => p == port)) > 0
+      line = line + " port:" + to_string(port)
+    else
+      line = line + " +port:" + to_string(port)
+  return line

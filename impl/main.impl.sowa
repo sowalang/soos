@@ -13,8 +13,8 @@ fn main(terminal: Terminal)
     terminal.write(step.output)
     match step.change
       NoChange => terminal.write("")
-      // Wyjście błędów czyta jądro: wiersz "start" uruchamia program w miejsce poprzedniej wersji.
-      Start s => terminal.write_error("start " + s.package.release.app + " " + to_hex(s.package.code) + "\n")
+      // Wyjście błędów czyta jądro: wiersz "start" uruchamia program w miejsce poprzedniej wersji i podaje porty, na których wolno mu słuchać.
+      Start s => terminal.write_error("start " + s.package.release.app + " " + port_words(s.package.release.rights) + to_hex(s.package.code) + "\n")
     terminal.write(prompt(profile))
 
 fn read_profile(args: List<String>) -> Profile | BadArguments
@@ -37,8 +37,22 @@ fn prompt(profile: Profile) -> String
     Home => return "soos> "
     OnServer => return ""
 
-// Skrzynka podaje paczkę jako wiersz "package" z jej treścią w zapisie szesnastkowym.
+fn port_words(rights: List<Right>) -> String
+  var words = ""
+  for right in rights
+    match right
+      Port p => words = words + "port:" + to_string(p.number) + " "
+      _ => words = words
+  return words
+
+// Skrzynka podaje paczkę jako wiersz "package" z jej treścią w zapisie szesnastkowym, a jądro serwera wierszem "stopped" mówi, że program padł.
 fn next_step(system: System, line: String) -> Step
+  if system.profile is OnServer && starts_with(line, "stopped ")
+    return start_again(system, at(split(line, " "), 1))
   match split(line, " ")
     ["package", text] => return receive(system, lms.read_hex(text) as Bytes or bytes([]))
     _ => return run_line(system, line)
+
+fn start_again(system: System, name: String) -> Step
+  app = get(system.apps, name) as App or return Step(system: system, output: "", change: NoChange)
+  return Step(system: system, output: "Program " + name + " przestał działać. Uruchamiam go jeszcze raz.\n", change: Start(package: app.running))

@@ -1,0 +1,52 @@
+test pack app robi paczkę z następnym numerem i zapisuje jej porty
+  program = replace_at(small(), 1116, 7)
+  files.write("site/sowa.toml", "[project]\nname = \"site\"\n\n[resources]\nweb = { type = \"Server\", listen = \"0.0.0.0:80\" }\n") is FileSaved
+  files.write_bytes("app", program) is FileSaved
+  files.write_bytes("library", small()) is FileSaved
+  files.write("key/next", "0\n") is FileSaved
+  package = image(program, small()) as Bytes
+  first = run_main(args: ["app", "site/sowa.toml", "app", "library", "key", "out", "new"])
+  first.errors == ""
+  first.code == 0
+  files.read_bytes("out") == to_bytes("deploy site 1 +port:80\n") + package
+  files.read("out.agreed/site") == "80\n"
+  // Serwer zna już port 80, więc następna paczka o niego nie prosi.
+  files.write("key/agreed/site", "80\n") is FileSaved
+  files.write("key/next", "1\n") is FileSaved
+  run_main(args: ["app", "site/sowa.toml", "app", "library", "key", "out"]).code == 0
+  files.read_bytes("out") == to_bytes("deploy site 2 port:80\n") + package
+  // Nowy serwer nie zna żadnych portów.
+  run_main(args: ["app", "site/sowa.toml", "app", "library", "key", "out", "new"]).code == 0
+  files.read_bytes("out") == to_bytes("deploy site 2 +port:80\n") + package
+
+test pack app mówi, czego brakuje
+  files.write("sowa.toml", "[project]\nname = \"site\"\n") is FileSaved
+  a = run_main(args: ["app", "sowa.toml", "app", "library", "key", "out"])
+  a.errors == "w katalogu key nie ma klucza\n"
+  a.code == 1
+  files.write("key/next", "0\n") is FileSaved
+  b = run_main(args: ["app", "sowa.toml", "app", "library", "key", "out"])
+  b.errors == "to nie jest program z sowa build na Apple Silicon\n"
+  b.code == 1
+
+test pack bez słowa app i disk robi zwykłą paczkę
+  files.write_bytes("app", small()) is FileSaved
+  files.write_bytes("library", small()) is FileSaved
+  run_main(args: ["app2", "library", "out", "deploy", "notes", "1"]).code == 1
+  files.write_bytes("program", small()) is FileSaved
+  run_main(args: ["program", "library", "out", "deploy", "notes", "1", "folder:/notes"]).code == 0
+  files.read_bytes("out") == to_bytes("deploy notes 1 folder:/notes\n") + (image(small(), small()) as Bytes)
+
+test pack disk składa dysk z jądra, soos, klucza i paczek po kolei
+  key = to_hex(with_zeros(bytes([7]), 56))
+  files.write_bytes("kernel", small()) is FileSaved
+  files.write_bytes("soos", small()) is FileSaved
+  files.write("key", key + "\n") is FileSaved
+  files.write("bad", "abc") is FileSaved
+  files.write("one", "raz") is FileSaved
+  files.write("two", "dwa") is FileSaved
+  run_main(args: ["disk", "kernel", "soos", "key", "out", "one", "two"]).code == 0
+  files.read_bytes("out") == disk(System(kernel: small(), soos: small(), key: key, packages: [to_bytes("raz"), to_bytes("dwa")]))
+  run_main(args: ["disk", "kernel", "soos", "bad", "out", "one"]).errors == "to nie jest klucz publiczny: bad\n"
+  run_main(args: ["disk", "kernel", "soos", "key", "out", "brak"]).errors == "nie można przeczytać paczki brak\n"
+  run_main(args: ["disk", "one", "soos", "key", "out", "one"]).errors == "jądro albo soos nie jest programem z boot/build.sh i sowa build\n"

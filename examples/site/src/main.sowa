@@ -1,0 +1,17 @@
+desc Mała strona na soos: wita i pyta o imię.
+
+type Request
+  path: String
+  query: String
+
+type Visitor
+  name: String
+
+type Response = Ok(body: Html) | NotFound(body: Html)
+
+fn main(web: Server)
+  desc Odpowiada na zapytania z przeglądarki.
+
+fn handle(req: Request) -> Response
+  desc Strona główna jest pod adresem /, a każdy inny adres to 404.
+  example handle(Request(path: "/nie-ma", query: "")) is NotFound

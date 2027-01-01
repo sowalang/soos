@@ -104,9 +104,19 @@ fn install(system: System, next: Package) -> Step
   var previous = []
   match get(system.apps, name)
     NoKey => previous = []
-    App app => previous = app.previous + [app.running]
+    App app => previous = newest(app.previous + [app.running])
   done = system with apps: put(system.apps, name, App(running: next, previous: previous)), waiting: drop_key(system.waiting, name), journal: system.journal + ["nowa wersja: " + title(next.release)]
   return Step(system: done, output: "Uruchamiam " + title(next.release) + ".\n", change: Start(package: next))
+
+// Każda wersja zajmuje pamięć, a na serwerze mogą ich być setki. Powrót jest więc możliwy o trzy wersje.
+fn newest(packages: List<Package>) -> List<Package>
+  var kept = []
+  var i = 0
+  for package in packages
+    i = i + 1
+    if i > len(packages) - 3
+      kept = kept + [package]
+  return kept
 
 fn approve(system: System, name: String) -> Step
   next = get(system.waiting, name) as Package or return said(system, "Nic takiego nie czeka na zgodę.")

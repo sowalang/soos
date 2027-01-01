@@ -98,3 +98,14 @@ test Zmiana jednego bajtu tekstu, podpisu albo klucza daje Forged
   for place in [3, 7, 8, 55]
     verify(message, signature, replace_at(key, place, bit_xor(at(key, place), 1))) == Forged
   verify(message, signature + bytes([0]), key) == Forged
+
+test Długi zapis szesnastkowy czyta się cały, także na granicy kawałków
+  for size in [4095, 4096, 4097, 9000]
+    data = long_data(size)
+    read_hex(to_hex(data)) == data
+
+fn long_data(size: Int) -> Bytes
+  var out = bytes([])
+  while len(out) < size
+    out = out + bytes([len(out) % 251])
+  return out

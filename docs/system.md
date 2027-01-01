@@ -12,10 +12,14 @@ Na serwerze nie działa żadne polecenie z klawiatury. Liczy się tylko paczka z
 
 ## Programy
 
-Każdy program ma własną pamięć: swój kod, którego nie może zmienić, 32 MB na dane i 2 MB na stos. Jądra, sprzętu i innych programów nie widzi. Gdy po nie sięgnie, jądro go zatrzymuje, a reszta działa dalej.
+Każdy program ma własną pamięć: swój kod, którego nie może zmienić (do 8 MB), 96 MB na dane i 6 MB na stos. Jądra, sprzętu i innych programów nie widzi. Gdy po nie sięgnie, jądro go zatrzymuje, a reszta działa dalej.
 
-Program może poprosić jądro tylko o pięć rzeczy: wypisz tekst, podaj czas, podaj losowe bajty, uśpij mnie i zakończ. Co 10 ms jądro oddaje procesor następnemu, więc pętla bez końca nikogo nie blokuje. Naraz działają najwyżej cztery programy.
+Program może poprosić jądro tylko o kilka rzeczy: wypisz tekst, podaj czas, podaj losowe bajty, uśpij mnie, zakończ, a do tego przyjmij połączenie, czytaj z niego, pisz i zamknij. Słuchać może tylko na porcie, na który ma prawo. Sam z nikim się nie połączy, bo takiego wywołania nie ma. Co 10 ms jądro oddaje procesor następnemu, więc pętla bez końca nie blokuje innych programów. Naraz działają najwyżej cztery.
 
 Tekst programu ma na początku jego nazwę, np. `shop | `, a znaki sterujące terminalem zamieniają się w `?`. Program nie może więc udawać konsoli i wyłudzić zgody.
 
-Nowa wersja zajmuje miejsce starej od razu. Gdy się zepsuje, system sam nie wraca do poprzedniej: trzeba `undo`.
+Nowa wersja zajmuje miejsce starej od razu. Program, który padnie na serwerze, soos uruchamia po sekundzie jeszcze raz w tej samej wersji. Do poprzedniej sam nie wraca: trzeba `undo`. Wrócić można najwyżej o trzy wersje.
+
+## Sieć
+
+Adres daje DHCP. Jądro odpowiada na ping, słucha na portach programów i na porcie 7070, którym przychodzą [nowe wersje](updates.md#przez-sieć). Poza tym nie odpowiada na nic. TCP/IP jest w jądrze (`boot/net.c`), a HTTP w programie, więc błąd w czytaniu zapytań nie wychodzi poza program.

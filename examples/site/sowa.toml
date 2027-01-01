@@ -1,0 +1,5 @@
+[project]
+name = "site"
+
+[resources]
+web = { type = "Server", listen = "0.0.0.0:80", static = "impl/public" }

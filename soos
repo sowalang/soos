@@ -1,0 +1,89 @@
+#!/bin/sh
+# Robi system z programu w Sowie, uruchamia go i wysyła nowe wersje. Całą pracę wykonują narzędzia w Sowie, a ten skrypt je tylko uruchamia.
+set -e
+stop() { echo "soos: $1" >&2; exit 1; }
+usage() {
+    cat >&2 <<'T'
+użycie:
+  ./soos image KATALOG PLIK.img    zrób system z programu w Sowie
+  ./soos run PLIK.img              uruchom go na tym Macu
+  ./soos deploy KATALOG ADRES      wyślij nową wersję na działający serwer
+T
+    exit 1
+}
+[ "$(uname -sm)" = "Darwin arm64" ] || stop "potrzebny jest Mac z Apple Silicon"
+from=$PWD
+root=$(cd "$(dirname "$0")" && pwd)
+W=.sowa/work
+path() { case $1 in /*) echo "$1" ;; *) echo "$from/$1" ;; esac; }
+quiet() { "$@" > $W/log 2>&1 || { cat $W/log >&2; stop "nie udało się: $*"; }; }
+
+# fresh KATALOG ŹRÓDŁA...: buduje program w Sowie, gdy któreś źródło jest nowsze.
+fresh() {
+    d=$1; shift
+    [ -x "$d/.sowa/app_rs" ] && [ -z "$(find "$@" -name .sowa -prune -o -type f -newer "$d/.sowa/app_rs" -print | head -1)" ] && return
+    (cd "$d" && "$SOWA" build > "$root/$W/log" 2>&1) || { cat $W/log >&2; stop "nie udało się zbudować $d"; }
+}
+tools() {
+    SOWA=${SOWA:-$(command -v sowa || true)}
+    [ -x "$SOWA" ] || stop "nie widzę kompilatora Sowy. Zainstaluj go z https://github.com/sowalang/sowa albo podaj ścieżkę: SOWA=/ścieżka/sowa ./soos …"
+    if [ ! -x .sowa/boot/app ] || [ -n "$(find boot -type f -newer .sowa/boot/app | head -1)" ]; then echo "Buduję jądro…"; quiet sh boot/build.sh; fi
+    fresh tools/pack tools/pack libraries
+    fresh tools/sign tools/sign libraries
+    if [ ! -f key/secret ]; then
+        mkdir -p key; chmod 700 key
+        tools/sign/.sowa/app_rs new key
+        chmod 600 key/secret key/tree
+        echo "Klucz jest w $root/key. Zrób kopię: bez niego nie wyślesz na serwer nowej wersji."
+    fi
+}
+# package KATALOG [new]: buduje program i robi z niego podpisaną paczkę $W/app.signed.
+package() {
+    [ -f "$1/sowa.toml" ] || stop "w $1 nie ma sowa.toml"
+    echo "Buduję program…"
+    (cd "$1" && "$SOWA" build) > $W/log 2>&1 || { cat $W/log >&2; stop "program się nie buduje"; }
+    rm -rf $W/app.package.agreed $W/app.signed
+    cp "$1/sowa.toml" $W/app.toml; cp "$1/.sowa/app_rs" $W/app
+    quiet tools/pack/.sowa/app_rs app $W/app.toml $W/app .sowa/boot/app key $W/app.package $2
+    tools/sign/.sowa/app_rs key $W/app.package $W/app.signed
+}
+# Porty, na które człowiek się zgodził i które serwer już zna.
+agreed() { mkdir -p key/agreed; cp $W/app.package.agreed/* key/agreed/; }
+
+cd "$root"
+mkdir -p $W
+case $1 in
+image)
+    [ $# = 3 ] || usage
+    app=$(path "$2"); to=$(path "$3")
+    tools
+    fresh . sowa.toml src impl libraries
+    package "$app" new
+    quiet tools/pack/.sowa/app_rs disk .sowa/boot/kernel_uefi .sowa/app_rs key/public $W/system.img $W/app.signed
+    mv $W/system.img "$to"
+    agreed
+    echo "Gotowe: $3"
+    echo "Uruchom tutaj: ./soos run $3"
+    ;;
+run)
+    [ $# = 2 ] || usage
+    image=$(path "$2")
+    [ -f "$image" ] || stop "nie ma pliku $2"
+    [ -x .sowa/boot/machine ] || quiet sh boot/build.sh
+    # Obraz zostaje czysty, a wgrane wersje trafiają na dysk obok niego. Nowszy obraz zaczyna nowy dysk.
+    if [ ! -f "$image.disk" ] || [ "$image" -nt "$image.disk" ]; then cp "$image" "$image.disk"; truncate -s 256m "$image.disk"; fi
+    echo "Ctrl+C wyłącza maszynę."
+    exec .sowa/boot/machine "$image.disk"
+    ;;
+deploy)
+    [ $# = 3 ] || usage
+    app=$(path "$2")
+    tools
+    package "$app"
+    echo "Wysyłam…"
+    answer=$(nc -w 20 "$3" 7070 < $W/app.signed) || stop "serwer $3 nie odpowiada"
+    echo "$answer"
+    case $answer in *Uruchamiam*) agreed ;; *) stop "nowa wersja nie działa, została poprzednia" ;; esac
+    ;;
+*) usage ;;
+esac

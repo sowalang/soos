@@ -4,64 +4,80 @@ Mały system operacyjny w [Sowie](https://github.com/sowalang/sowa). W domu o ws
 
 To prototyp. Nie stawiaj na nim prawdziwego serwera ([czego brakuje](#czego-brakuje)).
 
-## Uruchomienie
+## Serwer WWW w trzech poleceniach
 
-Potrzebny jest Mac z Apple Silicon, narzędzia Xcode i kompilator Sowy. System startuje w małej maszynie wirtualnej (`boot/vm.c`), bez macOS pod spodem.
+Potrzebny jest Mac z Apple Silicon, narzędzia Xcode i [kompilator Sowy](https://github.com/sowalang/sowa). Gdy `sowa` nie jest w `PATH`, podaj ją tak: `export SOWA=~/projects/sowa/compiler/target/release/sowa`.
+
+Zrób system z programu. W pliku jest jądro, soos, twój klucz publiczny i program z `examples/site`:
 
 ```sh
-SOWA=~/projects/sowa/compiler/target/release/sowa
-sh boot/build.sh
-for p in . tools/sign tools/pack examples/shop; do (cd $p && $SOWA build); done
+./soos image examples/site site.img
 ```
 
-W domu:
+Uruchom go w maszynie wirtualnej na Macu. Po chwili wypisze adres, który otworzysz w przeglądarce:
 
 ```sh
+./soos run site.img
+```
+
+Zmień coś w programie i w drugim oknie wyślij nową wersję pod ten adres. Trwa to około sekundy, a po restarcie serwer wraca z nową wersją:
+
+```sh
+./soos deploy examples/site 192.168.64.12
+```
+
+Przed podpisem widzisz, co podpisujesz, i wpisujesz `tak`. Klucz powstaje za pierwszym razem w katalogu `key`. Zrób jego kopię i nikomu go nie dawaj: kto go ma, ten rządzi serwerem, a bez niego nie wyślesz nowej wersji.
+
+## Własny program
+
+Zamiast `examples/site` podaj katalog swojego projektu w Sowie. W `sowa.toml` serwer musi słuchać na `0.0.0.0`, a strony, style i obrazki z `static` trafiają do środka programu:
+
+```toml
+[resources]
+web = { type = "Server", listen = "0.0.0.0:80", static = "impl/public" }
+```
+
+Program może używać serwera, zegara, losowości i terminala. Bazy, plików i połączeń wychodzących [jeszcze nie ma](tools/pack/docs/project.md#co-się-nie-nada).
+
+## Na prawdziwym serwerze
+
+`site.img` to obraz całego dysku dla maszyny ARM64 z UEFI, kartą sieciową virtio i 1 GB pamięci. Wgrywa się go jak każdy obraz systemu, w miejsce wszystkiego, co jest na dysku. Sprawdzony jest tylko w maszynie wirtualnej Apple, a jeszcze w żadnej chmurze.
+
+Nowe wersje przetrwają restart, gdy dysk jest typu virtio-blk. Przy innym soos ostrzega po `deploy`, a po restarcie działa program z obrazu.
+
+HTTPS jeszcze nie ma, więc przed serwerem postaw coś, co go doda.
+
+Nowe wersje przychodzą [portem 7070](docs/updates.md#przez-sieć), a soos przyjmuje tylko paczki podpisane twoim kluczem. Bez klucza nikt nic nie podmieni, ale może zająć port śmieciami i opóźnić twoją wersję. Żeby i tego uniknąć, otwórz go w zaporze tylko dla siebie.
+
+## W domu
+
+```sh
+sh boot/build.sh && $SOWA build
 mkdir -p inbox
 .sowa/boot/vm .sowa/boot/kernel .sowa/app_rs inbox
 ```
 
-Wpisz `help`. `off` wyłącza system, a Ctrl+] zamyka maszynę.
-
-## Nowa wersja na serwerze
-
-Raz, na swoim komputerze, zrób klucz. Plik `key/secret` nigdy nie trafia na serwer.
-
-```sh
-mkdir -m 700 key
-tools/sign/.sowa/app_rs new key
-```
-
-Uruchom serwer. Dostaje tylko klucz publiczny:
-
-```sh
-mkdir -p server-inbox
-.sowa/boot/vm .sowa/boot/kernel .sowa/app_rs server-inbox server $(cat key/public)
-```
-
-W drugim oknie spakuj program, podpisz go i wrzuć do skrzynki. Działa po około sekundzie:
-
-```sh
-tools/pack/.sowa/app_rs examples/shop/.sowa/app_rs .sowa/boot/app shop-1.package deploy shop 1 +port:443
-tools/sign/.sowa/app_rs key shop-1.package shop-1.signed
-mv shop-1.signed server-inbox/001.signed
-```
-
-Następna wersja to to samo z numerem 2 i plikiem `002.signed`. Znak `+` dajesz tylko przy prawie, którego poprzednia wersja nie miała. Powrót to podpisana paczka z jedną linią `undo shop`.
-
-Nazwy plików muszą rosnąć tak jak podpisy, bo system czyta je po kolei.
+Wpisz `help`. Paczki bez podpisu (`tools/pack`) wkładasz do `inbox`, a zgodę dajesz z klawiatury. `off` wyłącza system, a Ctrl+] zamyka maszynę.
 
 ## Co gdzie jest
 
 - `src/` i `impl/`: zasady systemu w Sowie ([system](docs/system.md), [aktualizacje](docs/updates.md)).
 - `libraries/lms`: podpisy w Sowie, według RFC 8554.
-- `tools/sign` i `tools/pack`: podpisywanie i pakowanie, też w Sowie.
-- `boot/`: jądro, biblioteka programów i maszyna. To C i asembler, bo Sowa nie ma dostępu do sprzętu.
+- `soos`: skrypt, który uruchamia to, co niżej.
+- `tools/pack`: robi z programu paczkę, a z paczki obraz dysku ([program](tools/pack/docs/project.md), [obraz](tools/pack/docs/disk.md)).
+- `tools/sign`: klucz i podpisy.
+- `examples/site`: przykładowa strona.
+- `boot/`: jądro, sieć, biblioteka programów i maszyny. To C i asembler, bo Sowa nie ma dostępu do sprzętu. `sh boot/test.sh` sprawdza sieć i pamięć losowymi danymi.
+
+## Zmiany
+
+W każdym projekcie Sowy, który zmieniasz (`.`, `libraries/lms`, `tools/pack`, `tools/sign`, `examples/site`), uruchom `sowa check`, `sowa test` i `sowa review --base main`. Wynik wklej do opisu PR według [zasad Sowy](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
 
 ## Czego brakuje
 
-- Sieci i dysku. Prawa `port`, `folder` i `host` są sprawdzane przy instalacji, ale program nie ma jeszcze jak ich użyć.
-- Pamięci po wyłączeniu. System odtwarza stan ze skrzynki, więc kto nią rządzi, może po restarcie ukryć najnowsze paczki.
-- Próby nowej wersji przed podmianą i samoczynnego powrotu, gdy się zepsuje. `apps` pokazuje też programy, które jądro zatrzymało.
-- Startu na prawdziwym sprzęcie i w QEMU. Sprawdzone tylko we własnej maszynie.
+- HTTPS, IPv6, plików i połączeń wychodzących. Prawa `folder` i `host` są sprawdzane przy instalacji, ale program nie ma jeszcze jak ich użyć.
+- Próby w chmurze i na prawdziwym sprzęcie. Procesory x86 nie są obsługiwane.
+- Ochrony przed kimś, kto ma dostęp do dysku serwera. Może po restarcie ukryć najnowsze paczki.
+- Próby nowej wersji przed podmianą i samoczynnego powrotu, gdy się zepsuje.
+- Sprzątania dziennika. Po starcie soos sprawdza po kolei wszystkie paczki, więc po setkach wersji rusza dłużej. Nowy obraz zaczyna od zera.
 - Przeglądu bezpieczeństwa przez kogoś z zewnątrz.
