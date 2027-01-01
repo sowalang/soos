@@ -1,0 +1,53 @@
+fn main(terminal: Terminal, files: Files)
+  match terminal.args()
+    [page, to] => make(page, to, terminal, files)
+    _ => stop("użycie: web STRONA WYNIK", terminal)
+
+fn stop(text: String, terminal: Terminal)
+  terminal.write_error(text + "\n")
+  terminal.exit(1)
+
+fn make(page: String, to: String, terminal: Terminal, files: Files)
+  text = files.read(page) as String or ""
+  if text == ""
+    stop("nie można przeczytać pliku " + page, terminal)
+  var out = ""
+  for line in split(trim(text), "\n")
+    out = out + part(line, terminal, files) + "\n"
+  match files.write(to, out)
+    FileSaved => terminal.write(to + ": " + to_string(len(to_bytes(out))) + " B\n")
+    FileError => stop("nie można zapisać pliku " + to, terminal)
+
+fn part(line: String, terminal: Terminal, files: Files) -> String
+  match split(line, " ")
+    ["{{", "text", path, "}}"] => return to_text(load(path, terminal, files)) as String or ""
+    ["{{", "base64", path, "}}"] => return base64(load(path, terminal, files))
+    _ => return line
+
+fn load(path: String, terminal: Terminal, files: Files) -> Bytes
+  match files.read_bytes(path)
+    Bytes b => return b
+    FileError =>
+      stop("nie można przeczytać pliku " + path, terminal)
+      return bytes([])
+
+fn base64(data: Bytes) -> String
+  letters = to_bytes("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+  whole = len(data) - len(data) % 3
+  var out = bytes([])
+  var i = 0
+  while i < whole
+    a = at(data, i)
+    b = at(data, i + 1)
+    c = at(data, i + 2)
+    out = out + bytes([at(letters, a / 4), at(letters, a % 4 * 16 + b / 16), at(letters, b % 16 * 4 + c / 64), at(letters, c % 64)])
+    i = i + 3
+  rest = slice(data, whole, len(data))
+  if len(rest) == 1
+    a = at(rest, 0)
+    out = out + bytes([at(letters, a / 4), at(letters, a % 4 * 16), 61, 61])
+  if len(rest) == 2
+    a = at(rest, 0)
+    b = at(rest, 1)
+    out = out + bytes([at(letters, a / 4), at(letters, a % 4 * 16 + b / 16), at(letters, b % 16 * 4), 61])
+  return to_text(out) as String or ""

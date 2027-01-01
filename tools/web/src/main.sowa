@@ -1,0 +1,9 @@
+desc Składa stronę z maszyną w jeden plik HTML.
+why page.md#jeden-plik
+
+fn main(terminal: Terminal, files: Files)
+  desc Argumenty: STRONA WYNIK. Zamiast wiersza {{ text PLIK }} wstawia treść pliku, a zamiast {{ base64 PLIK }} jego bajty zapisane jako tekst.
+
+fn base64(data: Bytes) -> String
+  desc Bajty zapisane 64 znakami według RFC 4648.
+  example base64(to_bytes("Sowa")) == "U293YQ=="

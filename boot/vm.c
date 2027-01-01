@@ -148,6 +148,7 @@ static uint64_t mmio_read(uint64_t a) {
     if (a == 0x09000000) { int c = ready(0) ? next : 0; next = -1; return (uint64_t)c; }
     if (a == 0x09010000) return (uint64_t)time(0);
     if (a == 0x09080000) return arc4random();
+    if (a == 0x090C0000) return 0;      // karty sieciowej nie ma
     fprintf(stderr, "vm: odczyt spoza urządzeń %llx\n", a); exit(1);
 }
 static void mmio_write(uint64_t a, uint64_t v) {
@@ -180,15 +181,32 @@ static void show(hv_vcpu_t cpu, Image *app) {
     fprintf(stderr, "\r\n");
 }
 
+// Zapisuje pamięć tuż przed startem, dla maszyny w przeglądarce: adres jądra, adres soos, a potem niepuste strony, każda ze swoim adresem.
+static void save_part(FILE *f, uint64_t at, uint64_t size) {
+    static const uint8_t zeros[4096];
+    for (uint64_t a = at; a < at + size; a += 4096) {
+        uint8_t *p = host(a, 4096);
+        if (memcmp(p, zeros, 4096) && (fwrite(&a, 8, 1, f) != 1 || fwrite(p, 4096, 1, f) != 1)) die("nie można zapisać pamięci");
+    }
+}
+static void save_memory(const char *path, uint64_t start, uint64_t entry) {
+    FILE *f = fopen(path, "wb");
+    if (!f || fwrite(&start, 8, 1, f) != 1 || fwrite(&entry, 8, 1, f) != 1) die("nie można zapisać pamięci");
+    save_part(f, RAM, 0x1000000); save_part(f, APP, APP_SIZE);
+    if (fclose(f)) die("nie można zapisać pamięci");
+}
+
 int main(int argc, char **argv) {
-    if (argc != 4 && (argc != 6 || strcmp(argv[4], "server"))) die("użycie: vm JĄDRO SOOS SKRZYNKA [server KLUCZ]");
+    int only_memory = argc == 5 && !strcmp(argv[3], "--memory");
+    if (!only_memory && argc != 4 && (argc != 6 || strcmp(argv[4], "server"))) die("użycie: vm JĄDRO SOOS SKRZYNKA [server KLUCZ] albo vm JĄDRO SOOS --memory PLIK");
     inbox = argv[3]; is_server = argc == 6;
-    OK(hv_vm_create(NULL));
     ram = mmap(0, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     app_mem = mmap(0, APP_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     if (ram == MAP_FAILED || app_mem == MAP_FAILED) die("brak pamięci");
     Image kernel = load(argv[1]), app = load(argv[2]);
     bind(&app, &kernel);
+    if (only_memory) { save_memory(argv[4], find(&kernel, "_start"), app.entry); return 0; }
+    OK(hv_vm_create(NULL));
     OK(hv_vm_map(ram, RAM, RAM_SIZE, HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC));
     OK(hv_vm_map(app_mem, APP, APP_SIZE, HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC));
     hv_vcpu_t cpu; hv_vcpu_exit_t *e;

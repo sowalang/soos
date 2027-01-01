@@ -49,6 +49,18 @@ HTTPS jeszcze nie ma, więc przed serwerem postaw coś, co go doda.
 
 Nowe wersje przychodzą [portem 7070](docs/updates.md#przez-sieć), a soos przyjmuje tylko paczki podpisane twoim kluczem. Bez klucza nikt nic nie podmieni, ale może zająć port śmieciami i opóźnić twoją wersję. Żeby i tego uniknąć, otwórz go w zaporze tylko dla siebie.
 
+## W przeglądarce
+
+Gotowa strona jest w [examples/browser](examples/browser/README.md): pobierz ją i otwórz. Tak zrobisz własną:
+
+```sh
+brew install llvm
+./soos web soos.html
+open soos.html
+```
+
+Na stronie działa to samo jądro, ten sam soos i te same paczki, a [procesor, sieć i zegar są emulowane](tools/web/docs/page.md#co-jest-emulowane). W trybie Dom wkładasz programy i zgadzasz się na nie z klawiatury. W trybie Serwer wysyłasz nowe wersje i podróbkę, którą soos odrzuci. Strona to jeden plik, działa bez internetu i niczego nie wysyła. Po zamknięciu nic nie zostaje.
+
 ## W domu
 
 ```sh
@@ -66,12 +78,15 @@ Wpisz `help`. Paczki bez podpisu (`tools/pack`) wkładasz do `inbox`, a zgodę d
 - `soos`: skrypt, który uruchamia to, co niżej.
 - `tools/pack`: robi z programu paczkę, a z paczki obraz dysku ([program](tools/pack/docs/project.md), [obraz](tools/pack/docs/disk.md)).
 - `tools/sign`: klucz i podpisy.
+- `tools/web`: składa [stronę z soos](tools/web/docs/page.md) w jeden plik.
+- `web/`: procesor w C, który działa w przeglądarce, oraz maszyna i strona w JavaScripcie. `sh web/test.sh soos.html` porównuje procesor z procesorem Maca i sprawdza gotową stronę w Node.
 - `examples/site`: przykładowa strona.
+- `examples/browser`: soos na gotowej stronie, do otwarcia w przeglądarce.
 - `boot/`: jądro, sieć, biblioteka programów i maszyny. To C i asembler, bo Sowa nie ma dostępu do sprzętu. `sh boot/test.sh` sprawdza sieć i pamięć losowymi danymi.
 
 ## Zmiany
 
-W każdym projekcie Sowy, który zmieniasz (`.`, `libraries/lms`, `tools/pack`, `tools/sign`, `examples/site`), uruchom `sowa check`, `sowa test` i `sowa review --base main`. Wynik wklej do opisu PR według [zasad Sowy](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
+W każdym projekcie Sowy, który zmieniasz (`.`, `libraries/lms`, `tools/pack`, `tools/sign`, `tools/web`, `examples/site`), uruchom `sowa check`, `sowa test` i `sowa review --base main`. Wynik wklej do opisu PR według [zasad Sowy](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
 
 ## Czego brakuje
 
