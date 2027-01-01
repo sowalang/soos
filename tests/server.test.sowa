@@ -1,0 +1,91 @@
+// Klucz tylko do testów: nazwa to bajty od 0 do 15, a tajna część od 0 do 31.
+fn test_secret() -> lms.Secret
+  id = lms.read_hex("000102030405060708090a0b0c0d0e0f") as Bytes or bytes([])
+  seed = lms.read_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f") as Bytes or bytes([])
+  return lms.Secret(size: lms.Small, id: id, seed: seed)
+
+// Gotowy wynik lms.tree(test_secret()), bo liczenie go w każdym teście trwa kilka sekund.
+fn test_tree() -> Bytes
+  return lms.read_hex(join([
+    "00000000000000000000000000000000000000000000000000000000000000004db6b505bbacc26859926e0699624289475f114285f3103aaa900a84d593428c",
+    "7becaf62e9d1bac011e7f7fc8101a7f81254275283e9ab28ed7afcca64ce173ef4edffb3f877b99f97409d0da205ebe0ddad11d389da26da4bc68da2288ff68c",
+    "c43e59ffd008ef788f049b370fd4ca0039f5a5af21c71b72d5234554b0b0cdbfabf428a7fa176363384e57868342be26b1242857b918da4f4a0f8fed413b39fc",
+    "5d2808d91ea9ccfea46b015e782972869afbe3b9c934883d173fb57b7a5c69b06a198370093648633a680c844fbf2ad262fb8a0e72f3d7172b36ed0d2e6a6653",
+    "1162a6e89826d6236b5383d8f459de30e410a3444227f6cee33bcb37bca58214004727f6f125f17661ce67693f3d7d7b6c93f8bcfbea04ed2996741c0aae0fa7",
+    "97b7c7c8af235b720ed422a196aa2684e8145d9f3c33e95a89ece1a0803f2fd214ca3810dff2b38d2607e80e1be491bad4ef309400b0d0cf78ffe79153f7abb7",
+    "95ca230a3e599f62b99c86c5b4df07e727065bfed8fac479ca0b20afc01798d5e7797eddca45a650c7d6f730bcf10abda5f3aba8479d8036d67a0b3da6312a4f",
+    "5d57e21d8300f0c4634b5efd73b9bb67c6aea4d983d56e2d36bb6f365b4ecb1e0b76cec99b739add6ede0eed26947d52f3cb45b9abbebd94e937c3294ab26ec2",
+    "3d08ddd67d65d63929fa90eca3cd5c2e62fb862dd35d56ecf202700db18b0b2063c1f1620d86784d5c79d65d2db93472562852b1aa2aeced45c57b4900dd982e",
+    "d1a8d706bfbfd7490e0f80af7018faf00cc9d41cc5e446ed6a176902af26a06a2826230dbffe0693b864077c77ba97297929a514d83338078ffe2e6b773aad41",
+    "faa2beee8228cc1a9b793b1bb983b6b6b93ccf5d61d84b268812856854383d801c5ccba0302ab4099484fd84dd577d1857479b4a8c7848e69bcc66eca962226b",
+    "49f83b4478625d29ff59201f0e7fbb4b9918fa0d88c1f5c1fc12aad8464febd2c1e14c971e55acf27ad534858e4aaf3edd6d9eb43232670d6105c2d72e5a4f0e",
+    "3131842cdbae192722b198250be2734c55e8615d55eec804b37e55df2044bea67d5c88c6bf31078ea1f8e7cf21b76dd9e46d31fabde3adab477f5a22b42cb2bc",
+    "e4eccc9ccb731374983ce9cae03923eeb3fad2e197ea325b8d75992e4b490a35a92f247504dad66b9509dfbcb8a48efcbf99b8c6911cfc847400e66e15536a2b",
+    "01a3001f730697503056fa507fe822f93249ee1891d2f3948d8af4070cffe2b55af4a8acd8c37fa08eba5f3eaa5963ea1752cb9bf40afc0e3101c5f98666b6eb",
+    "f45b41b3a492bf8c0f4d79a8fa9ef2c91232b9d506295154b1a5f5c23e3921067bd7e8a120f3952a7c3f01e5e2edb9e221016ac40faa34c72f6a54e65279aa3a",
+    "db408ba044002c04fd33284b67fe5fe4cb055f07e1c34eac968355c399cc4105fa926c61e6666a175f7c3f4e19a96455cf90cec4b9ba090be4a1891cf251ec94",
+    "9f0b6bb0886954a8353af9891f2a6cf4f5332df666fba446eff17e51ac9a99b499a9a50ddc91cd06ed5983af1ba45d52f5d66729513169dc4c21e8f733c59b20",
+    "3e56e4463a73b1ee1b8475780a40bbc39de8746bf295cef970c049164d0a5131381cad000523dccba68ff582e2ef717ccba6b214deaa06deb7ad110a2ee2efc5",
+    "bc649a2f8a826ca855e38c06ea4cd5eccf888fc9892355acf32699285ebfddc5c3c2ca03d1468592110b7b67ab89eca02c1cc859ae90704987e9c8032d308127",
+    "f4df9a0cba09e6da9e27412bdb362832254c1e42eb910fceda407174ad9c82a3e1e4d30536781db488252b8f1127f3bc4878204a2295c763e126f4adbbd0c9c6",
+    "45ec887e3ae051832d8b13e4a6632cec259e97dae610fcb0f41af4832e8f0e1025c2f328404e6504437901b04daafee9ceb841ff5c6fe0e88dc3d23c25e78f4f",
+    "df9421520d3ec6bbc7de7a6052ab5706121b0b1bc21505b90c519a00381611b05edc20b47bb540fccdba84ede3b480b4276da5cc056fb1447acd9d378c716fe2",
+    "f9f9212e92ca90d67ae08a2be68a2bef78805830ca324956fa8845836e6fcef9cbfe65a0da52cc9bddc3d3c9543af84ead345d5bec51e07a8a2b69b78f4fe9dd",
+    "912cf152f74893d39be1b3037b8124dcd29e5b565189bf798a4e2423d8724ccfd574f3589cf9f1a3fe0cec7260ce9090ddda87a6cc2da007600d2f406d4da32b",
+    "2be2982e7bdc89f236ddabd0da923776c864ecf06955a7ec3869e192aff4edc97214a9e8b83489ad9bf10e2bb1f98634f17d0149bf582edf098072991a6945c4",
+    "7ee87626673a10dd1f6b816adb1ae27e929b8e0808ebef1164bf4b37ce586a2910890828287cf4ea880ce8e4d4a1fb1fdb5ff1149e46d1e2cd8e4f7c7030dad1",
+    "6cd99b5ebb3bc789799bfab9518006ed9ed83266cdcaa3483a2445dd9bf0b2e6338b796705858e70842923faead0422669e55ed84b7d5c1ec0672b5c388336f3",
+    "5d2f45a75c46e7bac13fb559a90cd8984cdc7ffcb4016f3eea208a0b43ee2de3247f40c9714e5501da83dff709e043f954222afb23bac64ddb7894d554325eac",
+    "c4e4c2014151d6394f2a7d14775399290ea9ee9ed281a939f48b76e7883e1513f242c9154808b6117e12b74ebf304a785eb08bc935a3c571d889ddfbe9e7e147",
+    "24465c0ae5ae6fafe3025d0b6b77cc5d94762ee1dc2499c1e36d84b6246e6d77ac9af9430e7f236155d242d0da6d2ad88eef85afdb049311d18f55ed0951bb0d",
+    "ec8e7873c62b7f8e6cbd1cf6bbd6061d10fda1bd4abfd95fcf0b2d28f5c2557c1f34b81ceeeb97299bea22d25b3f8cc41fda6d389c0861053d5daa5a77be541b",
+  ], "")) as Bytes or bytes([])
+
+fn server() -> System
+  return new_system(OnServer(key: lms.public_key(test_secret(), test_tree())))
+
+fn signed(number: Int(value >= 0), content: String) -> Bytes
+  message = to_bytes(content)
+  signature = lms.sign(message, number, test_secret(), test_tree()) as Bytes or bytes([])
+  return signature + message
+
+test Podpisana paczka uruchamia program, a undo wraca do poprzedniej wersji
+  a = receive(server(), signed(0, "deploy shop 1 +port:443\npierwszy"))
+  a.output == "Uruchamiam shop 1.\n"
+  b = receive(a.system, signed(1, "deploy shop 2 port:443\ndrugi"))
+  b.output == "Uruchamiam shop 2.\n"
+  b.change is Start
+  c = receive(b.system, signed(2, "undo shop\n"))
+  c.output == "Wracam do shop 1.\n"
+  c.system.journal == ["nowa wersja: shop 1", "nowa wersja: shop 2", "powrót: shop 1"]
+
+test Podrobiona paczka niczego nie zmienia
+  good = signed(0, "deploy shop 1\nprogram")
+  for package in [replace_at(good, len(good) - 1, 0), replace_at(good, 50, 0), to_bytes("deploy shop 1\nprogram"), good + bytes([0])]
+    r = receive(server(), package)
+    r.output == "Odrzucona paczka: zły podpis.\n"
+    r.system == server()
+
+test Tej samej paczki nie da się wysłać drugi raz
+  undo = signed(2, "undo shop\n")
+  a = receive(server(), signed(0, "deploy shop 1\na")).system
+  b = receive(a, signed(1, "deploy shop 2\nb")).system
+  c = receive(b, undo).system
+  d = receive(c, signed(3, "deploy shop 3\nc")).system
+  r = receive(d, undo)
+  contains(r.output, "był już użyty") == true
+  r.system == d
+
+test Podpisana starsza wersja i nowe prawo bez zgody są odrzucane
+  a = receive(server(), signed(0, "deploy shop 2 +port:443\na")).system
+  old = receive(a, signed(1, "deploy shop 1 port:443\nb"))
+  contains(old.output, "nowsza wersja") == true
+  old.change == NoChange
+  more = receive(a, signed(1, "deploy shop 3 port:443 host:zly.pl\nb"))
+  contains(more.output, "łączy się z zly.pl") == true
+  more.change == NoChange
+  more.system.apps == a.apps
+
+test Klawiatura serwera niczego nie zmienia
+  for line in ["approve shop", "undo shop", "off", "help"]
+    run_line(server(), line).system == server()

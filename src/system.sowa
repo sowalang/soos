@@ -1,0 +1,44 @@
+desc Stan systemu i polecenia.
+why system.md#zgoda-człowieka
+
+type Profile = Home | OnServer(key: Bytes)
+  desc W domu zgadza się człowiek przy klawiaturze, a na serwerze jego podpis, sprawdzany kluczem publicznym.
+
+type App
+  desc Działająca wersja programu i poprzednie, od najstarszej.
+
+  running: Package
+  previous: List<Package>
+
+type System
+  desc Programy, paczki czekające na zgodę i dziennik zmian.
+
+  profile: Profile
+  next_signature: Int
+  apps: Map<String, App>
+  waiting: Map<String, Package>
+  journal: List<String>
+
+type Change = Start(package: Package) | NoChange
+
+type Step
+  desc System po poleceniu, tekst dla człowieka i program do uruchomienia.
+
+  system: System
+  output: String
+  change: Change
+
+fn new_system(profile: Profile) -> System
+  desc System bez żadnych programów.
+
+fn run_line(system: System, line: String) -> Step
+  desc Wykonuje jedno polecenie z klawiatury.
+  why system.md#serwer
+
+  property system.profile == Home || run_line(system, line).system == system
+
+fn receive(system: System, package: Bytes) -> Step
+  desc Przyjmuje paczkę ze skrzynki. W domu czeka ona na zgodę, a na serwerze musi mieć dobry podpis.
+  why updates.md#podpis
+
+  property system.profile == Home || receive(system, package).system == system

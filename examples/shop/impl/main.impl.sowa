@@ -1,0 +1,6 @@
+fn main(terminal: Terminal, clock: Clock)
+  var i = 1
+  while i < 100000
+    terminal.write("Sklep działa, klient " + to_string(i) + "\n")
+    clock.sleep(1000)
+    i = i + 1

@@ -1,0 +1,20 @@
+desc Podpisywanie paczek dla serwera.
+why signing.md#podpisywanie
+
+fn main(terminal: Terminal, random: Random, files: Files)
+  desc Tworzy klucz (new KATALOG) albo podpisuje paczkę (KATALOG PACZKA WYNIK).
+
+type PackageError = StrangePackage
+
+type Summary
+  desc Linia polecenia z paczki i te prawa, które mają znak +.
+
+  order: String
+  new_rights: List<String>
+
+fn summary(package: Bytes) -> Summary | StrangePackage
+  desc To, co człowiek widzi przed podpisem.
+  why signing.md#zgoda
+
+  example summary(to_bytes("deploy shop 2 port:443 +folder:/data\nprogram")) == Summary(order: "deploy shop 2 port:443 +folder:/data", new_rights: ["folder:/data"])
+  example summary(to_bytes("program")) == StrangePackage

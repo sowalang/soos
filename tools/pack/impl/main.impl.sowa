@@ -1,0 +1,179 @@
+type Part
+  addr: Int
+  room: Int
+  code: Bool
+  data: Bytes
+
+// Miejsce, w którym program trzyma adresy funkcji z biblioteki, i numer pierwszej z nich w tablicy indirect.
+type Links
+  addr: Int
+  count: Int
+  first: Int
+
+type Macho
+  file: Bytes
+  parts: List<Part>
+  links: List<Links>
+  symbols: Int
+  symbol_count: Int
+  strings: Int
+  indirect: Int
+  main: Int
+
+fn main(terminal: Terminal, files: Files)
+  args = terminal.args()
+  if len(args) < 5
+    terminal.write_error("użycie: pack PROGRAM BIBLIOTEKA WYNIK deploy NAZWA WERSJA PRAWA\n")
+    terminal.exit(1)
+  var words = []
+  var i = 3
+  while i < len(args)
+    words = words + [at(args, i)]
+    i = i + 1
+  program = files.read_bytes(at(args, 0)) as Bytes or bytes([])
+  library = files.read_bytes(at(args, 1)) as Bytes or bytes([])
+  match image(program, library)
+    StrangeProgram => fail("to nie jest program z sowa build na Apple Silicon", terminal)
+    TooManyParts => fail("program ma za dużo kawałków", terminal)
+    Bytes b =>
+      match files.write_bytes(at(args, 2), to_bytes(join(words, " ") + "\n") + b)
+        FileSaved => terminal.write(at(args, 2) + ": " + to_string(len(b)) + " B\n")
+        FileError => fail("nie można zapisać paczki", terminal)
+
+fn fail(text: String, terminal: Terminal)
+  terminal.write_error(text + "\n")
+  terminal.exit(1)
+
+fn number(b: Bytes, from: Int, size: Int) -> Int
+  var x = 0
+  var i = size - 1
+  while i >= 0
+    x = x * 256 + at(b, from + i)
+    i = i - 1
+  return x
+
+fn to_little(x: Int, size: Int) -> Bytes
+  var out = []
+  var rest = x
+  while len(out) < size
+    out = out + [rest % 256]
+    rest = rest / 256
+  return bytes(out)
+
+// Tekst od podanego miejsca do zera.
+fn text_at(b: Bytes, from: Int) -> String
+  var end = from
+  while end < len(b) && at(b, end) != 0
+    end = end + 1
+  return to_text(slice(b, from, end)) as String or ""
+
+fn name_at(b: Bytes, from: Int) -> String
+  return text_at(slice(b, from, from + 16), 0)
+
+fn read_macho(b: Bytes) -> Macho | StrangeProgram
+  // 0xfeedfacf to 64-bitowy Mach-O, a 0x0100000c to ARM64.
+  if len(b) < 32 || number(b, 0, 4) != 4277009103 || number(b, 4, 4) != 16777228
+    return StrangeProgram
+  var m = Macho(file: b, parts: [], links: [], symbols: 0, symbol_count: 0, strings: 0, indirect: 0, main: 0)
+  var text = 0
+  var k = 32
+  var left = number(b, 16, 4)
+  while left > 0
+    if k + 8 > len(b)
+      return StrangeProgram
+    size = number(b, k + 4, 4)
+    if size < 8 || k + size > len(b)
+      return StrangeProgram
+    command = number(b, k, 4)
+    // Polecenia formatu Mach-O: 25 to segment, 2 i 11 to tablice nazw, a 0x80000028 to miejsce main od początku __TEXT.
+    if command == 25
+      name = name_at(b, k + 8)
+      if name == "__TEXT"
+        text = number(b, k + 24, 8)
+      m = with_segment(m, k, name)
+    if command == 2
+      m = m with symbols: number(b, k + 8, 4), symbol_count: number(b, k + 12, 4), strings: number(b, k + 16, 4)
+    if command == 11
+      m = m with indirect: number(b, k + 56, 4)
+    if command == 2147483688
+      m = m with main: text + number(b, k + 8, 8)
+    k = k + size
+    left = left - 1
+  return m
+
+fn with_segment(m: Macho, k: Int, name: String) -> Macho
+  b = m.file
+  room = number(b, k + 32, 8)
+  if name == "__PAGEZERO" || name == "__LINKEDIT" || room == 0
+    return m
+  from = number(b, k + 40, 8)
+  part = Part(addr: number(b, k + 24, 8), room: room, code: bit_and(number(b, k + 60, 4), 4) != 0, data: slice(b, from, from + number(b, k + 48, 8)))
+  var links = m.links
+  var i = 0
+  while i < number(b, k + 64, 4)
+    s = k + 72 + i * 80
+    kind = number(b, s + 64, 4) % 256
+    // 6 i 7 to sekcje ze wskaźnikami do funkcji z systemu.
+    if kind == 6 || kind == 7
+      links = links + [Links(addr: number(b, s + 32, 8), count: number(b, s + 40, 8) / 8, first: number(b, s + 68, 4))]
+    i = i + 1
+  return m with parts: m.parts + [part], links: links
+
+fn symbol_name(m: Macho, i: Int) -> String
+  return text_at(m.file, m.strings + number(m.file, m.symbols + i * 16, 4))
+
+// Funkcje, które daje biblioteka.
+fn functions(m: Macho) -> Map<String, Int>
+  var out = empty_map()
+  var i = 0
+  while i < m.symbol_count
+    if bit_and(at(m.file, m.symbols + i * 16 + 4), 14) == 14
+      out = put(out, symbol_name(m, i), number(m.file, m.symbols + i * 16 + 8, 8))
+    i = i + 1
+  return out
+
+fn linked(part: Part, program: Macho, library: Map<String, Int>) -> Part | StrangeProgram
+  missing = get(library, "_missing") as Int or return StrangeProgram
+  var data = part.data
+  for group in program.links
+    if group.addr >= part.addr && group.addr + group.count * 8 <= part.addr + len(data)
+      var i = 0
+      while i < group.count
+        symbol = number(program.file, program.indirect + (group.first + i) * 4, 4)
+        // Od 2^30 to znaczniki miejsc, które nie wskazują na funkcję z systemu.
+        if symbol < 1073741824
+          to = to_little(get(library, symbol_name(program, symbol)) as Int or missing, 8)
+          from = group.addr - part.addr + i * 8
+          var j = 0
+          while j < 8
+            data = replace_at(data, from + j, at(to, j))
+            j = j + 1
+        i = i + 1
+  return part with data: data
+
+fn image(program: Bytes, library: Bytes) -> Bytes | StrangeProgram | TooManyParts
+  app = try read_macho(program)
+  base = try read_macho(library)
+  found = functions(base)
+  begin = get(found, "_begin") as Int or return StrangeProgram
+  if app.main == 0
+    return StrangeProgram
+  var parts = []
+  for part in app.parts
+    parts = parts + [try linked(part, app, found)]
+  parts = parts + base.parts
+  if len(parts) > 8
+    return TooManyParts
+  var head = to_bytes("SOOS") + to_little(len(parts), 4) + to_little(begin, 8) + to_little(app.main, 8)
+  var data = bytes([])
+  for part in parts
+    head = head + to_little(part.addr, 8) + to_little(len(part.data), 4) + to_little(part.room, 4) + to_little(if_code(part.code), 4) + to_little(0, 4)
+    data = data + part.data
+  while len(head) < 24 + 8 * 24
+    head = head + bytes([0])
+  return head + data
+
+fn if_code(code: Bool) -> Int
+  if code
+    return 1
+  return 0

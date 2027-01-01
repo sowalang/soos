@@ -1,0 +1,18 @@
+// Drugi klucz z RFC 8554, Test Case 2. Klucz publiczny jest przepisany z RFC.
+fn rfc_secret() -> Secret
+  id = read_hex("215f83b7ccb9acbcd08db97b0d04dc2b") as Bytes or bytes([])
+  seed = read_hex("a1c4696e2608035a886100d05cd99945eb3370731884a8235e2fb3d4d71f2547") as Bytes or bytes([])
+  return Secret(size: Small, id: id, seed: seed)
+
+test Z tajnego klucza z RFC 8554 powstaje ten sam klucz publiczny, a podpis nim jest prawdziwy
+  secret = rfc_secret()
+  nodes = tree(secret)
+  key = public_key(secret, nodes)
+  to_hex(key) == "0000000500000004215f83b7ccb9acbcd08db97b0d04dc2ba1cd035833e0e90059603f26e07ad2aad152338e7a5e5984bcd5f7bb4eba40b7"
+  message = to_bytes("nowa wersja")
+  for number in [0, 31]
+    signature = sign(message, number, secret, nodes) as Bytes or bytes([])
+    verify(message, signature, key) == Genuine(number: number)
+    open(signature + message, key) == Opened(number: number, message: message)
+    open(signature + to_bytes("inna wersja"), key) == Forged
+  sign(message, 32, secret, nodes) == NoSignaturesLeft

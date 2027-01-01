@@ -1,0 +1,86 @@
+type Failure = CannotRead | CannotSave | AlreadyExists | BadKey | NoNumbersLeft | NotAgreed
+
+fn main(terminal: Terminal, random: Random, files: Files)
+  match terminal.args()
+    ["new", folder] => finish(new_key(folder, terminal, random, files), terminal)
+    [folder, from, to] => finish(sign_package(folder, from, to, terminal, files), terminal)
+    _ => stop("użycie: sign new KATALOG albo sign KATALOG PACZKA WYNIK", terminal)
+
+fn stop(text: String, terminal: Terminal)
+  terminal.write_error(text + "\n")
+  terminal.exit(1)
+
+type Done = Finished(text: String)
+
+fn finish(result: Finished | Failure | StrangePackage, terminal: Terminal)
+  match result
+    Finished f => terminal.write(f.text + "\n")
+    CannotRead => stop("nie można przeczytać pliku", terminal)
+    CannotSave => stop("nie można zapisać pliku", terminal)
+    AlreadyExists => stop("w tym katalogu jest już klucz", terminal)
+    BadKey => stop("klucz jest uszkodzony", terminal)
+    NoNumbersLeft => stop("ten klucz zużył wszystkie podpisy, potrzebny jest nowy", terminal)
+    NotAgreed => stop("nie podpisano", terminal)
+    StrangePackage => stop("to nie jest paczka", terminal)
+
+fn new_key(folder: String, terminal: Terminal, random: Random, files: Files) -> Finished | Failure
+  match files.read_bytes(folder + "/secret")
+    NoFile => terminal.write("Liczę klucz na 1024 podpisy…\n")
+    _ => return AlreadyExists
+  // Jeden token ma 160 losowych bitów, a tajna część klucza potrzebuje 256.
+  seed = lms.hash(to_bytes(random.token() + random.token()))
+  id = slice(lms.hash(to_bytes(random.token())), 0, 16)
+  secret = lms.Secret(size: lms.Large, id: id, seed: seed)
+  nodes = lms.tree(secret)
+  key = to_hex(lms.public_key(secret, nodes))
+  try save(files.write_bytes(folder + "/tree", nodes))
+  try save(files.write(folder + "/next", "0\n"))
+  try save(files.write(folder + "/public", key + "\n"))
+  try save(files.write_bytes(folder + "/secret", id + seed))
+  return Finished(text: "Klucz publiczny dla serwera:\n" + key)
+
+type Saved = Kept
+
+fn save(result: FileSaved | FileError) -> Kept | CannotSave
+  match result
+    FileSaved => return Kept
+    FileError => return CannotSave
+
+fn load(path: String, files: Files) -> Bytes | CannotRead
+  match files.read_bytes(path)
+    Bytes b => return b
+    FileError => return CannotRead
+
+fn sign_package(folder: String, from: String, to: String, terminal: Terminal, files: Files) -> Finished | Failure | StrangePackage
+  raw = try load(folder + "/secret", files)
+  nodes = try load(folder + "/tree", files)
+  if len(raw) != 48 || len(nodes) != 65536
+    return BadKey
+  package = try load(from, files)
+  what = try summary(package)
+  terminal.write("Podpisujesz:\n  " + what.order + "\n")
+  if len(what.new_rights) > 0
+    terminal.write("NOWE prawa:\n" + join(what.new_rights.map(r => "  " + r + "\n"), ""))
+  terminal.write("Skrót paczki: " + to_hex(lms.hash(package)) + "\nWpisz tak, żeby podpisać: ")
+  if trim(terminal.read_line()) != "tak"
+    return NotAgreed
+  text = to_text(try load(folder + "/next", files)) as String or return BadKey
+  number = parse_int(trim(text)) as Int(value >= 0) or return BadKey
+  try save(files.write(folder + "/next", to_string(number + 1) + "\n"))
+  secret = lms.Secret(size: lms.Large, id: slice(raw, 0, 16), seed: slice(raw, 16, 48))
+  signature = lms.sign(package, number, secret, nodes) as Bytes or return NoNumbersLeft
+  try save(files.write_bytes(to, signature + package))
+  return Finished(text: "Podpis numer " + to_string(number) + " zapisany w " + to)
+
+fn summary(package: Bytes) -> Summary | StrangePackage
+  var end = 0
+  while end < len(package) && at(package, end) != 10
+    end = end + 1
+  if end == len(package) || end > 1000
+    return StrangePackage
+  order = to_text(slice(package, 0, end)) as String or return StrangePackage
+  // Inne znaki, np. sterujące terminalem, mogłyby ukryć część linii przed człowiekiem.
+  if not matches(order, "^(deploy|undo) [a-z0-9 :/+._-]+$")
+    return StrangePackage
+  rights = split(order, " ").filter(w => starts_with(w, "+"))
+  return Summary(order: order, new_rights: rights.map(w => join(split(w, "+"), "")))

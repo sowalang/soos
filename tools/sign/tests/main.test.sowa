@@ -1,0 +1,3 @@
+test Nie da się ukryć części polecenia przed człowiekiem
+  for text in ["deploy shop 1 +host:zly.pl\r\n", "deploy shop 1 \u{1b}[2K\n", "format c\n", ""]
+    summary(to_bytes(text)) == StrangePackage

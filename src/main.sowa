@@ -1,0 +1,5 @@
+desc Pętla systemu.
+why system.md#system
+
+fn main(terminal: Terminal)
+  desc Czyta polecenia i paczki, aż przyjdzie off. Z argumentem server i kluczem publicznym działa jak serwer.

@@ -1,0 +1,5 @@
+[project]
+name = "soos"
+
+[libraries]
+lms = { path = "libraries/lms" }

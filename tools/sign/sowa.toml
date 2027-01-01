@@ -1,0 +1,12 @@
+[project]
+name = "sign"
+
+[libraries]
+lms = { path = "../../libraries/lms" }
+
+[resources]
+files = { type = "Files", dir = "." }
+
+[resources.test]
+files = { type = "Files", dir = "memory" }
+random = { type = "Random", seed = 1 }

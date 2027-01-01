@@ -1,0 +1,25 @@
+desc Paczka: polecenie dla systemu i program.
+why updates.md#paczka
+
+type Package
+  desc Nowa wersja razem z programem. Lista agreed to prawa oznaczone znakiem +.
+
+  release: Release
+  agreed: List<Right>
+  code: Bytes
+
+type Order = Deploy(package: Package) | Undo(app: AppName)
+type OrderError = BadOrder
+
+fn read_order(content: Bytes) -> Order | BadOrder
+  desc Czyta paczkę bez podpisu.
+
+  example read_order(to_bytes("undo shop\n")) == Undo(app: "shop")
+  example
+    release = Release(app: "shop", version: 2, rights: [Port(number: 443), Folder(path: "/data")])
+    package = Package(release: release, agreed: [Folder(path: "/data")], code: to_bytes("program"))
+    read_order(to_bytes("deploy shop 2 port:443 +folder:/data\nprogram")) == Deploy(package: package)
+
+fn right_text(right: Right) -> String
+  desc Opis prawa dla człowieka.
+  example right_text(Port(number: 443)) == "słucha na porcie 443"

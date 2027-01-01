@@ -1,0 +1,281 @@
+// SHA-256 jak w compiler-sowa/impl/image/sha.impl.sowa w repozytorium Sowy.
+type State
+  a: Int
+  b: Int
+  c: Int
+  d: Int
+  e: Int
+  f: Int
+  g: Int
+  h: Int
+
+fn hash(data: Bytes) -> Bytes(len(value) == 32)
+  // Początki ułamków z pierwiastków kwadratowych pierwszych ośmiu liczb pierwszych.
+  var s = State(a: 1779033703, b: 3144134277, c: 1013904242, d: 2773480762, e: 1359893119, f: 2600822924, g: 528734635, h: 1541459225)
+  keys = round_keys()
+  size = len(data)
+  var end = data + bytes([128])
+  while len(end) % 64 != 56
+    end = end + bytes([0])
+  end = end + number4(shift_right(size * 8, 32)) + number4(low32(size * 8))
+  var k = 0
+  while k < len(end)
+    s = mixed(s, words(end, k), keys)
+    k = k + 64
+  return bytes(big32(s.a) + big32(s.b) + big32(s.c) + big32(s.d) + big32(s.e) + big32(s.f) + big32(s.g) + big32(s.h))
+
+fn number4(x: Int) -> Bytes
+  return bytes(big32(x))
+
+fn big32(x: Int) -> List<Int>
+  return [shift_right(x, 24), bit_and(shift_right(x, 16), 255), bit_and(shift_right(x, 8), 255), bit_and(x, 255)]
+
+fn low32(x: Int) -> Int
+  return bit_and(x, 4294967295)
+
+// 16 słów bloku i 48 policzonych z nich.
+fn words(b: Bytes, from: Int) -> List<Int>
+  var w = []
+  var k = from
+  while len(w) < 16
+    high = shift_left(at(b, k), 24) + shift_left(at(b, k + 1), 16)
+    w = w + [high + shift_left(at(b, k + 2), 8) + at(b, k + 3)]
+    k = k + 4
+  var i = 16
+  while i < 64
+    x = twice(at(w, i - 15))
+    y = twice(at(w, i - 2))
+    s0 = bit_xor(bit_xor(shift_right(x, 7), shift_right(x, 18)), shift_right(at(w, i - 15), 3))
+    s1 = bit_xor(bit_xor(shift_right(y, 17), shift_right(y, 19)), shift_right(at(w, i - 2), 10))
+    w = w + [low32(at(w, i - 16) + s0 + at(w, i - 7) + s1)]
+    i = i + 1
+  return w
+
+// Najniższe 20 bitów powtórzone nad 32 bitami. Dolne 32 bity po przesunięciu w prawo o n, najwyżej 20, to obrót o n.
+// Wyższe bity obcina dopiero low32 całej sumy.
+fn twice(x: Int) -> Int
+  return x + shift_left(bit_and(x, 1048575), 32)
+
+fn mixed(s: State, w: List<Int>, keys: List<Int>) -> State
+  var a = s.a
+  var b = s.b
+  var c = s.c
+  var d = s.d
+  var e = s.e
+  var f = s.f
+  var g = s.g
+  var h = s.h
+  var i = 0
+  while i < 64
+    choice = bit_xor(g, bit_and(e, bit_xor(f, g)))
+    most = bit_or(bit_and(a, b), bit_and(c, bit_or(a, b)))
+    // Obroty e o 6, 11 i 25 oraz a o 2, 13 i 22: wspólna część obrotu na końcu.
+    e2 = twice(e)
+    e3 = twice(low32(bit_xor(e, bit_xor(shift_right(e2, 5), shift_right(e2, 19)))))
+    a2 = twice(a)
+    a3 = twice(low32(bit_xor(a, bit_xor(shift_right(a2, 11), shift_right(a2, 20)))))
+    t = h + shift_right(e3, 6) + choice + at(keys, i) + at(w, i)
+    h = g
+    g = f
+    f = e
+    e = low32(d + t)
+    d = c
+    c = b
+    b = a
+    a = low32(t + shift_right(a3, 2) + most)
+    i = i + 1
+  return State(a: low32(s.a + a), b: low32(s.b + b), c: low32(s.c + c), d: low32(s.d + d), e: low32(s.e + e), f: low32(s.f + f), g: low32(s.g + g), h: low32(s.h + h))
+
+// Stałe z normy SHA-256: początki ułamków z pierwiastków sześciennych kolejnych 64 liczb pierwszych.
+fn round_keys() -> List<Int>
+  return [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
+  ]
+
+// ---------- podpisy ----------
+
+fn verify(message: Bytes, signature: Bytes, key: Bytes) -> Check
+  if len(key) != 56 || len(signature) < 1132
+    return Forged
+  height = height_of(read4(key, 0)) as Int or return Forged
+  number = read4(signature, 0)
+  if len(signature) != 1132 + height * 32 || number >= shift_left(1, height)
+    return Forged
+  // Rodzaj podpisu stoi w kluczu i dwa razy w podpisie. Jedyny znany to 4, LMOTS_SHA256_N32_W8.
+  if read4(key, 4) != 4 || read4(signature, 4) != 4 || read4(signature, 1128) != read4(key, 0)
+    return Forged
+  id = slice(key, 8, 24)
+  parts = digits(id, number, slice(signature, 8, 40), message)
+  var ends = id + number4(number) + bytes([128, 128])
+  var i = 0
+  while i < 34
+    ends = ends + chain(id, number, i, at(parts, i), 255, slice(signature, 40 + i * 32, 72 + i * 32))
+    i = i + 1
+  var node = shift_left(1, height) + number
+  var found = leaf(id, node, hash(ends))
+  var k = 1132
+  while node > 1
+    other = slice(signature, k, k + 32)
+    if node % 2 == 1
+      found = joined(id, node / 2, other, found)
+    else
+      found = joined(id, node / 2, found, other)
+    node = node / 2
+    k = k + 32
+  if found != slice(key, 24, 56)
+    return Forged
+  return Genuine(number: number)
+
+fn open(package: Bytes, key: Bytes) -> Opened | Forged
+  if len(key) != 56
+    return Forged
+  height = height_of(read4(key, 0)) as Int or return Forged
+  size = 1132 + height * 32
+  if len(package) < size
+    return Forged
+  message = slice(package, size, len(package))
+  match verify(message, slice(package, 0, size), key)
+    Forged => return Forged
+    Genuine g => return Opened(number: g.number, message: message)
+
+type KindError = UnknownKind
+
+fn height_of(kind: Int) -> Int | UnknownKind
+  if kind == 5
+    return 5
+  if kind == 6
+    return 10
+  return UnknownKind
+
+fn kind_of(size: Size) -> Int
+  match size
+    Small => return 5
+    Large => return 6
+
+fn count(size: Size) -> Int(value > 0)
+  match size
+    Small => return 32
+    Large => return 1024
+
+fn read4(b: Bytes, k: Int) -> Int
+  return shift_left(at(b, k), 24) + shift_left(at(b, k + 1), 16) + shift_left(at(b, k + 2), 8) + at(b, k + 3)
+
+// Skrót tekstu w 32 liczbach od 0 do 255 i suma kontrolna w dwóch.
+fn digits(id: Bytes, number: Int, salt: Bytes, message: Bytes) -> List<Int>
+  found = hash(id + number4(number) + bytes([129, 129]) + salt + message)
+  var out = []
+  var sum = 0
+  while len(out) < 32
+    d = at(found, len(out))
+    out = out + [d]
+    sum = sum + 255 - d
+  return out + [sum / 256, sum % 256]
+
+// Skrót liczony w kółko od kroku from do kroku to.
+fn chain(id: Bytes, number: Int, i: Int, from: Int, to: Int, start: Bytes) -> Bytes
+  head = id + number4(number) + bytes([i / 256, i % 256])
+  var x = start
+  var j = from
+  while j < to
+    x = hash(head + bytes([j]) + x)
+    j = j + 1
+  return x
+
+fn leaf(id: Bytes, node: Int, key: Bytes) -> Bytes
+  return hash(id + number4(node) + bytes([130, 130]) + key)
+
+fn joined(id: Bytes, node: Int, left: Bytes, right: Bytes) -> Bytes
+  return hash(id + number4(node) + bytes([131, 131]) + left + right)
+
+// Początek łańcucha i z tajnego klucza, jak w dodatku A do RFC 8554.
+fn secret_start(secret: Secret, number: Int, i: Int) -> Bytes
+  return hash(secret.id + number4(number) + bytes([i / 256, i % 256, 255]) + secret.seed)
+
+fn one_time_key(secret: Secret, number: Int) -> Bytes
+  var ends = secret.id + number4(number) + bytes([128, 128])
+  var i = 0
+  while i < 34
+    ends = ends + chain(secret.id, number, i, 0, 255, secret_start(secret, number, i))
+    i = i + 1
+  return hash(ends)
+
+// Węzeł n stoi na bajtach od n * 32. Zerowego nie ma, więc jego miejsce to zera.
+fn tree(secret: Secret) -> Bytes
+  n = count(secret.size)
+  var levels = []
+  var level = []
+  var i = 0
+  while i < n
+    level = level + [leaf(secret.id, n + i, one_time_key(secret, i))]
+    i = i + 1
+  while len(level) > 0
+    levels = [level] + levels
+    level = parents(secret.id, level)
+  var out = []
+  while len(out) < 32
+    out = out + [0]
+  var nodes = bytes(out)
+  for one in levels
+    for node in one
+      nodes = nodes + node
+  return nodes
+
+fn parents(id: Bytes, level: List<Bytes>) -> List<Bytes>
+  var out = []
+  var i = 0
+  while i + 1 < len(level)
+    out = out + [joined(id, len(level) / 2 + i / 2, at(level, i), at(level, i + 1))]
+    i = i + 2
+  return out
+
+fn public_key(secret: Secret, nodes: Bytes) -> Bytes
+  return number4(kind_of(secret.size)) + number4(4) + secret.id + slice(nodes, 32, 64)
+
+fn sign(message: Bytes, number: Int(value >= 0), secret: Secret, nodes: Bytes) -> Bytes | NoSignaturesLeft
+  n = count(secret.size)
+  if number >= n
+    return NoSignaturesLeft
+  salt = hash(secret.id + number4(number) + bytes([255, 253, 255]) + secret.seed)
+  parts = digits(secret.id, number, salt, message)
+  var out = number4(number) + number4(4) + salt
+  var i = 0
+  while i < 34
+    out = out + chain(secret.id, number, i, 0, at(parts, i), secret_start(secret, number, i))
+    i = i + 1
+  out = out + number4(kind_of(secret.size))
+  var node = n + number
+  while node > 1
+    other = bit_xor(node, 1)
+    out = out + slice(nodes, other * 32, other * 32 + 32)
+    node = node / 2
+  return out
+
+fn read_hex(text: String) -> Bytes | NotHex
+  from = to_bytes(text)
+  if len(from) % 2 != 0
+    return NotHex
+  var out = []
+  var i = 0
+  while i < len(from)
+    high = hex_digit(at(from, i))
+    low = hex_digit(at(from, i + 1))
+    if high < 0 || low < 0
+      return NotHex
+    out = out + [high * 16 + low]
+    i = i + 2
+  return bytes(out)
+
+// Wartość znaku 0-9 albo a-f, a dla innego -1.
+fn hex_digit(c: Int) -> Int
+  if c >= 48 && c <= 57
+    return c - 48
+  if c >= 97 && c <= 102
+    return c - 87
+  return -1

@@ -1,0 +1,44 @@
+type StartError = BadArguments
+
+fn main(terminal: Terminal)
+  profile = read_profile(terminal.args()) as Profile or return terminal.write_error("użycie: soos [server KLUCZ]\n")
+  var system = new_system(profile)
+  terminal.write("soos 0.1\n" + welcome(profile))
+  for line in terminal.lines()
+    if profile == Home && trim(line) == "off"
+      terminal.write("Do zobaczenia.\n")
+      return
+    step = next_step(system, line)
+    system = step.system
+    terminal.write(step.output)
+    match step.change
+      NoChange => terminal.write("")
+      // Wyjście błędów czyta jądro: wiersz "start" uruchamia program w miejsce poprzedniej wersji.
+      Start s => terminal.write_error("start " + s.package.release.app + " " + to_hex(s.package.code) + "\n")
+    terminal.write(prompt(profile))
+
+fn read_profile(args: List<String>) -> Profile | BadArguments
+  match args
+    [] => return Home
+    ["server", text] =>
+      key = lms.read_hex(text) as Bytes or return BadArguments
+      if len(key) != 56
+        return BadArguments
+      return OnServer(key: key)
+    _ => return BadArguments
+
+fn welcome(profile: Profile) -> String
+  match profile
+    Home => return "Wpisz help.\n\n" + prompt(profile)
+    OnServer => return "Serwer. Klawiatura nie działa, a zmiany przychodzą tylko jako podpisane paczki.\n"
+
+fn prompt(profile: Profile) -> String
+  match profile
+    Home => return "soos> "
+    OnServer => return ""
+
+// Skrzynka podaje paczkę jako wiersz "package" z jej treścią w zapisie szesnastkowym.
+fn next_step(system: System, line: String) -> Step
+  match split(line, " ")
+    ["package", text] => return receive(system, lms.read_hex(text) as Bytes or bytes([]))
+    _ => return run_line(system, line)

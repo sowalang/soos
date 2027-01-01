@@ -1,0 +1,4 @@
+test Zła paczka to BadOrder
+  for text in ["", "undo shop", "undo shop\nx", "undo Shop\n", "undo ../x\n", "deploy shop\n", "deploy shop 0\n", "deploy shop 1 port:0\n", "deploy shop 1 port:65536\n", "deploy shop 1 folder:data\n", "deploy shop 1 folder:/a/../b\n", "deploy shop 1 root\n", "deploy shop 1  port:80\n", "format c\n"]
+    read_order(to_bytes(text)) == BadOrder
+  read_order(bytes([255, 10])) == BadOrder

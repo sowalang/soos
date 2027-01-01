@@ -1,0 +1,30 @@
+fn propose(system: System, content: String) -> Step
+  return receive(system, to_bytes(content))
+
+test Nowe prawa widać przed zgodą, a undo wraca do poprzedniej wersji
+  a = propose(new_system(Home), "deploy shop 1 port:443\na")
+  a.change == NoChange
+  b = run_line(a.system, "approve shop")
+  b.change is Start
+  c = propose(b.system, "deploy shop 2 port:443 +host:bank.pl\nb")
+  contains(c.output, "NOWYCH praw") == true
+  contains(c.output, "bank.pl") == true
+  contains(c.output, "443") == false
+  d = run_line(c.system, "approve shop").system
+  contains(run_line(d, "apps").output, "shop 2") == true
+  e = run_line(d, "undo shop")
+  e.output == "Wracam do shop 1.\n"
+  len(e.system.journal) == 5
+
+test Odrzucona propozycja niczego nie instaluje
+  a = propose(new_system(Home), "deploy shop 1 port:443\na").system
+  b = run_line(a, "reject shop").system
+  b.apps == empty_map()
+  b.waiting == empty_map()
+
+test Cały program wita, przyjmuje paczkę i się wyłącza
+  package = to_hex(to_bytes("deploy notes 1 folder:/notes\nprogram"))
+  r = run_main(input: "package " + package + "\napprove notes\noff\napps\n")
+  r.errors == "start notes 70726f6772616d\n"
+  contains(r.output, "Do zobaczenia.") == true
+  r.code == 0

@@ -1,0 +1,13 @@
+fn decide(running: Release | NotInstalled, next: Release, agreed: List<Right>) -> Decision
+  example
+    old = Release(app: "shop", version: 3, rights: [Port(number: 443), Folder(path: "/data")])
+    decide(old, old with version: 4, []) == Install
+    decide(old, old with version: 2, []) == NotNewer
+    decide(old, old with version: 4, rights: [Port(number: 443)], []) == Install
+  example
+    old = Release(app: "shop", version: 3, rights: [Port(number: 443)])
+    bank = Host(name: "bank.pl")
+    more = Release(app: "shop", version: 4, rights: [Port(number: 443), bank])
+    decide(old, more, []) == NewRights(rights: [bank])
+    decide(old, more, [Port(number: 80)]) == NewRights(rights: [bank])
+    decide(old, more, [bank]) == Install

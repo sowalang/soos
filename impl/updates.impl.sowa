@@ -1,0 +1,15 @@
+fn added_rights(old: List<Right>, new: List<Right>) -> List<Right>
+  return new.filter(right => not contains(old, right))
+
+fn decide(running: Release | NotInstalled, next: Release, agreed: List<Right>) -> Decision
+  var old = []
+  match running
+    NotInstalled => old = []
+    Release r =>
+      if next.version <= r.version
+        return NotNewer
+      old = r.rights
+  hidden = added_rights(old + agreed, next.rights)
+  if len(hidden) > 0
+    return NewRights(rights: hidden)
+  return Install

@@ -1,0 +1,4 @@
+desc Sklep na próbę.
+
+fn main(terminal: Terminal, clock: Clock)
+  desc Co sekundę mówi, że działa.

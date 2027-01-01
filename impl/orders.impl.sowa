@@ -1,0 +1,62 @@
+fn read_order(content: Bytes) -> Order | BadOrder
+  var end = 0
+  while end < len(content) && at(content, end) != 10
+    end = end + 1
+  // Linia polecenia jest krótka, więc bez \n na początku to nie jest paczka.
+  if end == len(content) || end > 1000
+    return BadOrder
+  line = to_text(slice(content, 0, end)) as String or return BadOrder
+  words = split(line, " ")
+  if len(words) < 2
+    return BadOrder
+  app = at(words, 1) as AppName or return BadOrder
+  match at(words, 0)
+    "undo" =>
+      if len(words) != 2 || end + 1 != len(content)
+        return BadOrder
+      return Undo(app: app)
+    "deploy" => return read_deploy(app, words, slice(content, end + 1, len(content)))
+    _ => return BadOrder
+
+fn read_deploy(app: AppName, words: List<String>, code: Bytes) -> Order | BadOrder
+  if len(words) < 3
+    return BadOrder
+  number = parse_int(at(words, 2)) as Int or return BadOrder
+  version = number as Version or return BadOrder
+  var rights = []
+  var agreed = []
+  var i = 3
+  while i < len(words)
+    parts = split(at(words, i), "+")
+    right = try read_right(at(parts, len(parts) - 1))
+    rights = rights + [right]
+    if len(parts) > 2 || (len(parts) == 2 && at(parts, 0) != "")
+      return BadOrder
+    if len(parts) == 2
+      agreed = agreed + [right]
+    i = i + 1
+  return Deploy(package: Package(release: Release(app: app, version: version, rights: rights), agreed: agreed, code: code))
+
+fn read_right(text: String) -> Right | BadOrder
+  parts = split(text, ":")
+  if len(parts) != 2
+    return BadOrder
+  rest = at(parts, 1)
+  match at(parts, 0)
+    "port" =>
+      number = parse_int(rest) as Int or return BadOrder
+      port = number as PortNumber or return BadOrder
+      return Port(number: port)
+    "folder" =>
+      path = rest as Path or return BadOrder
+      return Folder(path: path)
+    "host" =>
+      name = rest as HostName or return BadOrder
+      return Host(name: name)
+    _ => return BadOrder
+
+fn right_text(right: Right) -> String
+  match right
+    Port p => return "słucha na porcie " + to_string(p.number)
+    Folder f => return "czyta i zapisuje w " + f.path
+    Host h => return "łączy się z " + h.name

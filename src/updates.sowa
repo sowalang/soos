@@ -1,0 +1,32 @@
+desc Decyzja, czy nowa wersja programu może się zainstalować.
+why updates.md#kto-decyduje
+
+type AppName = String(matches(value, "^[a-z][a-z0-9-]{0,30}$"))
+type PortNumber = Int(value >= 1 && value <= 65535)
+type Path = String(matches(value, "^/[a-z0-9/_-]*$"))
+type HostName = String(matches(value, "^[a-z0-9][a-z0-9.-]*$"))
+type Right = Port(number: PortNumber) | Folder(path: Path) | Host(name: HostName)
+  desc Jedno prawo programu: port, na którym słucha, katalog albo serwer, z którym się łączy.
+type Version = Int(value >= 1)
+
+type Release
+  desc Wersja programu z listą praw, których potrzebuje.
+
+  app: AppName
+  version: Version
+  rights: List<Right>
+
+type Before = NotInstalled
+type Decision = Install | NotNewer | NewRights(rights: List<Right>)
+
+fn added_rights(old: List<Right>, new: List<Right>) -> List<Right>
+  desc Prawa, których chce nowa wersja, a stara ich nie miała.
+
+  example added_rights([Port(number: 443)], [Port(number: 443), Folder(path: "/data")]) == [Folder(path: "/data")]
+  property added_rights(old, old) == []
+
+fn decide(running: Release | NotInstalled, next: Release, agreed: List<Right>) -> Decision
+  desc Mówi, co zrobić z nową wersją; agreed to nowe prawa, na które człowiek się zgodził.
+
+  property decide(next, next, agreed) == NotNewer
+  property decide(NotInstalled, next, next.rights) == Install

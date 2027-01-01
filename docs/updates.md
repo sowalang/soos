@@ -1,0 +1,25 @@
+# Aktualizacje
+
+Na serwerze nie ma powłoki ani logowania, a klawiatura nie działa. Jedyna droga do zmiany to paczka podpisana kluczem człowieka.
+
+## Kto decyduje
+
+- Nowa wersja musi mieć wyższy numer niż ta, która działa. Inaczej ktoś mógłby podłożyć dawną wersję ze znanym błędem.
+- Prawo, którego poprzednia wersja nie miała, musi być w paczce oznaczone znakiem `+`. Człowiek widzi je wtedy przy podpisywaniu. Bez `+` paczka jest odrzucana.
+
+## Paczka
+
+Paczka to jedna linia polecenia, a pod nią program:
+
+```text
+deploy shop 2 port:443 +folder:/data
+undo shop
+```
+
+`deploy` instaluje wersję z podanymi prawami, a `undo` wraca do poprzedniej i nie ma programu. Prawa są trzy: `port:443` (program słucha na porcie), `folder:/data` (czyta i zapisuje w katalogu) i `host:bank.pl` (łączy się z serwerem).
+
+## Podpis
+
+Na serwerze paczka zaczyna się od podpisu. Serwer zna tylko klucz publiczny, więc włamanie na serwer nie pozwala niczego podpisać.
+
+Każdy podpis ma kolejny numer. Serwer przyjmuje tylko numer wyższy od ostatniego, więc nikt nie wyśle drugi raz starej, prawdziwej paczki, np. dawnego `undo`. Podrobiona paczka nie trafia nawet do dziennika, bo inaczej dałoby się go zapchać.

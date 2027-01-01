@@ -1,0 +1,50 @@
+desc Podpisy, które opierają się tylko na SHA-256.
+why signatures.md#podpisy-lms
+
+type Check = Genuine(number: Int) | Forged
+  desc Prawdziwy podpis razem z jego numerem albo podpis podrobiony.
+type Opened
+  desc Treść, którą naprawdę podpisał właściciel klucza, i numer tego podpisu.
+
+  number: Int
+  message: Bytes
+
+type Size = Small | Large
+  desc Small to 32 podpisy, a Large to 1024.
+
+type SignError = NoSignaturesLeft
+type HexError = NotHex
+
+type Secret
+  desc Tajny klucz: 16 bajtów nazwy i 32 bajty, których nikt nie zna.
+
+  size: Size
+  id: Bytes(len(value) == 16)
+  seed: Bytes(len(value) == 32)
+
+fn verify(message: Bytes, signature: Bytes, key: Bytes) -> Check
+  desc Sprawdza podpis kluczem publicznym.
+  example verify(to_bytes("a"), to_bytes(""), to_bytes("")) == Forged
+
+fn open(package: Bytes, key: Bytes) -> Opened | Forged
+  desc Otwiera paczkę, czyli podpis i zaraz za nim treść. Podrobionej nie otwiera.
+  example open(to_bytes("a"), to_bytes("")) == Forged
+
+fn tree(secret: Secret) -> Bytes
+  desc Wszystkie skróty drzewa klucza. Liczą się długo, więc zapisuje się je obok klucza.
+
+fn public_key(secret: Secret, nodes: Bytes) -> Bytes
+  desc Klucz publiczny, 56 bajtów; nodes to wynik {tree}.
+
+fn sign(message: Bytes, number: Int(value >= 0), secret: Secret, nodes: Bytes) -> Bytes | NoSignaturesLeft
+  desc Podpisuje tekst. Tego samego numeru nie wolno użyć drugi raz.
+  why signatures.md#numer-podpisu
+
+fn hash(data: Bytes) -> Bytes(len(value) == 32)
+  desc Skrót SHA-256.
+  example to_hex(hash(to_bytes("abc"))) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+fn read_hex(text: String) -> Bytes | NotHex
+  desc Czyta bajty z zapisu szesnastkowego, małymi literami.
+  example read_hex("48ff") == bytes([72, 255])
+  example read_hex("4") == NotHex

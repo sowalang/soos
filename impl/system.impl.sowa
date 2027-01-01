@@ -1,0 +1,131 @@
+fn new_system(profile: Profile) -> System
+  return System(profile: profile, next_signature: 0, apps: empty_map(), waiting: empty_map(), journal: [])
+
+fn said(system: System, text: String) -> Step
+  return Step(system: system, output: text + "\n", change: NoChange)
+
+fn run_line(system: System, line: String) -> Step
+  if system.profile is OnServer
+    return said(system, "Na serwerze nie ma poleceń. Nowa wersja przychodzi tylko jako podpisana paczka.")
+  words = split(trim(line), " ").filter(w => w != "")
+  if len(words) == 0
+    return Step(system: system, output: "", change: NoChange)
+  var name = ""
+  if len(words) > 1
+    name = at(words, 1)
+  match at(words, 0)
+    "help" => return said(system, help())
+    "apps" => return said(system, apps_text(system))
+    "journal" => return said(system, journal_text(system))
+    "approve" => return approve(system, name)
+    "reject" => return reject(system, name)
+    "undo" => return undo(system, name)
+    _ => return said(system, "Nie znam polecenia. Wpisz help.")
+
+fn help() -> String
+  return join([
+    "approve NAZWA   zgódź się na nową wersję",
+    "reject NAZWA    odrzuć ją",
+    "undo NAZWA      wróć do poprzedniej wersji",
+    "apps            programy i ich prawa",
+    "journal         co się zmieniło",
+    "off             wyłącz",
+  ], "\n")
+
+fn rights_text(rights: List<Right>) -> String
+  if len(rights) == 0
+    return "\n  bez żadnych praw"
+  return join(rights.map(r => "\n  " + right_text(r)), "")
+
+fn title(release: Release) -> String
+  return release.app + " " + to_string(release.version)
+
+fn apps_text(system: System) -> String
+  var lines = []
+  for app in values(system.apps)
+    lines = lines + [title(app.running.release) + rights_text(app.running.release.rights)]
+  for package in values(system.waiting)
+    lines = lines + [title(package.release) + " czeka na zgodę"]
+  if len(lines) == 0
+    return "Nie ma jeszcze żadnych programów."
+  return join(lines, "\n")
+
+fn journal_text(system: System) -> String
+  if len(system.journal) == 0
+    return "Dziennik jest pusty."
+  return join(system.journal, "\n")
+
+fn receive(system: System, package: Bytes) -> Step
+  match system.profile
+    Home => return receive_at_home(system, package)
+    OnServer s => return receive_on_server(system, package, s.key)
+
+fn receive_at_home(system: System, package: Bytes) -> Step
+  match read_order(package)
+    BadOrder => return said(system, "Przyszła paczka, której nie rozumiem. Nic się nie zmieniło.")
+    Undo => return said(system, "Przyszło polecenie undo. W domu wpisz je na klawiaturze.")
+    Deploy d => return ask_human(system, d.package)
+
+fn ask_human(system: System, next: Package) -> Step
+  name = next.release.app
+  running = release_of(system, name)
+  asked = system with waiting: put(system.waiting, name, next), journal: system.journal + ["propozycja: " + title(next.release)]
+  end = "\nZgoda: approve " + name + ", odmowa: reject " + name
+  // Pusta lista zgód, więc wynik pokazuje człowiekowi wszystkie nowe prawa, także te ze znakiem +.
+  match decide(running, next.release, [])
+    NotNewer => return said(system, "Przyszło " + title(next.release) + ", ale działa już ta sama albo nowsza wersja. Nic się nie zmieniło.")
+    Install => return said(asked, title(next.release) + " nie chce nowych praw." + end)
+    NewRights n => return said(asked, title(next.release) + " chce NOWYCH praw:" + rights_text(n.rights) + end)
+
+fn receive_on_server(system: System, package: Bytes, key: Bytes) -> Step
+  signed = lms.open(package, key) as lms.Opened or return said(system, "Odrzucona paczka: zły podpis.")
+  if signed.number < system.next_signature
+    return said(system, "Odrzucona paczka: ten podpis był już użyty albo przyszedł po nowszym.")
+  known = system with next_signature: signed.number + 1
+  match read_order(signed.message)
+    BadOrder => return refused(known, "niezrozumiałe polecenie")
+    Undo u => return undo(known, u.app)
+    Deploy d =>
+      next = d.package
+      match decide(release_of(known, next.release.app), next.release, next.agreed)
+        NotNewer => return refused(known, title(next.release) + ", działa już ta sama albo nowsza wersja")
+        NewRights n => return refused(known, title(next.release) + ", nowe prawa bez zgody człowieka:" + rights_text(n.rights))
+        Install => return install(known, next)
+
+fn refused(system: System, why: String) -> Step
+  return said(system with journal: system.journal + ["odmowa: " + why], "Odrzucona paczka: " + why + ".")
+
+fn release_of(system: System, name: String) -> Release | NotInstalled
+  app = get(system.apps, name) as App or return NotInstalled
+  return app.running.release
+
+fn install(system: System, next: Package) -> Step
+  name = next.release.app
+  var previous = []
+  match get(system.apps, name)
+    NoKey => previous = []
+    App app => previous = app.previous + [app.running]
+  done = system with apps: put(system.apps, name, App(running: next, previous: previous)), waiting: drop_key(system.waiting, name), journal: system.journal + ["nowa wersja: " + title(next.release)]
+  return Step(system: done, output: "Uruchamiam " + title(next.release) + ".\n", change: Start(package: next))
+
+fn approve(system: System, name: String) -> Step
+  next = get(system.waiting, name) as Package or return said(system, "Nic takiego nie czeka na zgodę.")
+  return install(system, next)
+
+fn reject(system: System, name: String) -> Step
+  next = get(system.waiting, name) as Package or return said(system, "Nic takiego nie czeka na zgodę.")
+  done = system with waiting: drop_key(system.waiting, name), journal: system.journal + ["odmowa: " + title(next.release)]
+  return said(done, "Odrzucone. Nic się nie zmieniło.")
+
+fn undo(system: System, name: String) -> Step
+  app = get(system.apps, name) as App or return said(system, "Nie ma takiego programu.")
+  n = len(app.previous)
+  if n == 0
+    return said(system, "To pierwsza wersja, nie ma do czego wrócić.")
+  back = at(app.previous, n - 1)
+  var older = []
+  for package in app.previous
+    if len(older) < n - 1
+      older = older + [package]
+  done = system with apps: put(system.apps, name, App(running: back, previous: older)), journal: system.journal + ["powrót: " + title(back.release)]
+  return Step(system: done, output: "Wracam do " + title(back.release) + ".\n", change: Start(package: back))

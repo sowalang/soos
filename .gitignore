@@ -1,0 +1,7 @@
+.sowa/
+.DS_Store
+key/
+inbox/
+server-inbox/
+*.package
+*.signed
