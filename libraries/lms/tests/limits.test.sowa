@@ -1,0 +1,18 @@
+test Ucięty podpis to Forged, a nie błąd programu
+  signature = rfc_signature()
+  for size in [0, 3, 4, 1131, 1132, 1133, len(signature) - 1]
+    verify(rfc_message(), slice(signature, 0, size), rfc_key()) == Forged
+    open(slice(signature, 0, size), rfc_key()) == Forged
+
+test Numer podpisu spoza klucza to Forged
+  signature = rfc_signature()
+  // Klucz z RFC ma 32 podpisy, od 0 do 31.
+  for number in [32, 33, 255]
+    verify(rfc_message(), replace_at(signature, 3, number), rfc_key()) == Forged
+  verify(rfc_message(), replace_at(signature, 0, 255), rfc_key()) == Forged
+
+test Zapis szesnastkowy przyjmuje tylko pary znaków 0-9 i a-f
+  for text in ["0", "000", "0:", ":0", "0g", "g0", "0A", "0/", "0`"]
+    read_hex(text) == NotHex
+  read_hex("09af") == bytes([9, 175])
+  read_hex("") == bytes([])

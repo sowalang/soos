@@ -1,12 +1,5 @@
-desc Pakuje program z sowa build do paczki dla soos.
+desc Robi z programów w Sowie paczki i obraz dysku dla soos.
 why image.md#obraz-programu
 
 fn main(terminal: Terminal, files: Files)
-  desc Argumenty: PROGRAM BIBLIOTEKA WYNIK i polecenie, np. deploy shop 1 +port:443.
-
-type PackError = StrangeProgram | TooManyParts
-
-fn image(program: Bytes, library: Bytes) -> Bytes | StrangeProgram | TooManyParts
-  desc Obraz programu połączonego z biblioteką.
-  why image.md#układ
-  example image(to_bytes("program"), to_bytes("")) == StrangeProgram
+  desc Argumenty: PROGRAM BIBLIOTEKA WYNIK i polecenie, np. deploy shop 1 +port:443, albo app SOWA.TOML PROGRAM BIBLIOTEKA KLUCZ WYNIK, albo disk JĄDRO SOOS KLUCZ WYNIK PACZKA...

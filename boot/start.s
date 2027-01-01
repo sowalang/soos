@@ -13,7 +13,7 @@ _start:
     adrp x0, _stack_top@PAGE
     ldr x0, [x0, _stack_top@PAGEOFF]
     mov sp, x0
-    bl _mmu_on
+    bl _hw_start
     mov x0, x19
     mov x1, x20
     bl _kmain

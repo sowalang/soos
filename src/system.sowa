@@ -5,7 +5,7 @@ type Profile = Home | OnServer(key: Bytes)
   desc W domu zgadza się człowiek przy klawiaturze, a na serwerze jego podpis, sprawdzany kluczem publicznym.
 
 type App
-  desc Działająca wersja programu i poprzednie, od najstarszej.
+  desc Działająca wersja programu i najwyżej trzy poprzednie, od najstarszej.
 
   running: Package
   previous: List<Package>

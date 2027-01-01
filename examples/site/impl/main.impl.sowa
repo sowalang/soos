@@ -1,0 +1,32 @@
+fn main(web: Server)
+  web.serve(req => handle(req))
+
+fn handle(req: Request) -> Response
+  if req.path != "/"
+    return NotFound(body: layout("Nie ma takiej strony", link("Wróć na początek")))
+  visitor = req.query as Visitor or return Ok(body: layout("Działa!", question()))
+  if trim(visitor.name) == ""
+    return Ok(body: layout("Działa!", question()))
+  return Ok(body: layout("Cześć, " + trim(visitor.name) + "!", link("Jeszcze raz")))
+
+fn question() -> Html
+  return html"
+    <p>Tę stronę podaje program w Sowie, a pod nim jest tylko soos.</p>
+    <form><input name="name" placeholder="Jak masz na imię?" autofocus> <button>Dalej</button></form>
+    "
+
+fn link(text: String) -> Html
+  return html"
+    <p><a href="/">{text}</a></p>
+    "
+
+fn layout(title: String, content: Html) -> Html
+  return html"
+    <!doctype html>
+    <html lang="pl">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>{title}</title>
+    <link rel="stylesheet" href="/style.css">
+    <main><h1>{title}</h1>{content}</main>
+    "

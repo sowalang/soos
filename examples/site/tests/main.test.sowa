@@ -1,0 +1,8 @@
+test Imię z formularza jest na stronie, a znaki HTML nie stają się kodem
+  page = handle(Request(path: "/", query: "name=Ala+%3Cb%3E")) as Ok
+  contains(to_string(page.body), "Cześć, Ala &lt;b&gt;!") == true
+
+test Bez imienia strona o nie pyta
+  page = handle(Request(path: "/", query: "")) as Ok
+  contains(to_string(page.body), "Jak masz na imię?") == true
+  handle(Request(path: "/", query: "name=+")) == page

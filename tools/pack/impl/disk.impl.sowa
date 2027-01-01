@@ -1,0 +1,123 @@
+// Wszystkie miejsca na dysku są w sektorach po 512 bajtów.
+type Volume
+  clusters: Int
+  table: Int
+  sectors: Int
+
+fn disk(system: System) -> Bytes | StrangeProgram | TooBig
+  kernel = try flat(system.kernel, system.kernel, "_efi_main")
+  soos = try flat(system.soos, system.kernel, "")
+  key = to_bytes(system.key) + bytes([0])
+  var rest = soos.memory + key
+  for package in system.packages
+    rest = rest + to_little(len(package), 8) + package
+  // Tyle miejsca ma na to jądro (boot/uefi.h).
+  if len(soos.memory) > 8388608 || len(rest) + 72 > 8388608
+    return TooBig
+  code = with_zeros(kernel.memory, whole(len(kernel.memory), 4096))
+  size = whole(len(code) + 72 + len(rest), 4096)
+  volume = volume_for(size)
+  sectors = whole(64 + volume.sectors + 40, 2048)
+  id = lms.hash(code + rest)
+  head = to_little(soos.main, 8) + to_little(len(soos.memory), 8) + to_little(len(key), 8) + to_little(len(system.packages), 8) + to_little(sectors, 8) + id
+  place = to_little(len(code), 8) + to_little(72 + len(rest), 8)
+  program = efi_header(size, kernel.main - kernel.first, place) + slice(code, 4096, len(code)) + head + rest
+  return partitions(fat(with_zeros(program, size), volume), id, sectors)
+
+// Najbliższa wielokrotność, nie mniejsza od x.
+fn whole(x: Int, step: Int) -> Int
+  return (x + step - 1) / step * step
+
+fn short(x: Int) -> Bytes
+  return to_little(x, 2)
+
+fn long(x: Int) -> Bytes
+  return to_little(x, 4)
+
+fn huge(x: Int) -> Bytes
+  return to_little(x, 8)
+
+// Nagłówek programu UEFI dla ARM64 (format PE32+) z jednym kawałkiem od 4096 bajtu. Pod 1024 jest miejsce ładunku.
+fn efi_header(size: Int, start: Int, place: Bytes) -> Bytes
+  body = size - 4096
+  coff = to_bytes("PE") + short(0) + short(43620) + short(1) + long(0) + long(0) + long(0) + short(240) + short(558)
+  sizes = short(523) + short(0) + long(body) + long(0) + long(0) + long(start) + long(4096)
+  limits = huge(1073741824) + long(4096) + long(512) + huge(0) + long(0) + long(0) + long(size) + long(4096) + long(0) + short(10) + short(0)
+  stacks = huge(1048576) + huge(65536) + huge(1048576) + huge(65536) + long(0) + long(16)
+  // 0xe0000020: kod, który można czytać, zmieniać i wykonywać.
+  section = to_bytes(".text") + bytes([0, 0, 0]) + long(body) + long(4096) + long(body) + long(4096) + huge(0) + long(0) + long(3758096416)
+  first = with_zeros(with_zeros(to_bytes("MZ"), 60) + long(64), 64)
+  header = with_zeros(first + coff + sizes + limits + stacks, 328) + section
+  return with_zeros(with_zeros(header, 1024) + place, 4096)
+
+// FAT16 musi mieć co najmniej 4085 klastrów. Klaster to jeden sektor, a dwa pierwsze zajmują katalogi.
+fn volume_for(size: Int) -> Volume
+  var clusters = size / 512 + 64
+  if clusters < 8192
+    clusters = 8192
+  table = (clusters + 2) * 2 / 512 + 1
+  return Volume(clusters: clusters, table: table, sectors: 8 + 2 * table + 32 + clusters)
+
+fn entry(name: String, kind: Int, cluster: Int, size: Int) -> Bytes
+  return to_bytes(name) + bytes([kind]) + with_zeros(bytes([]), 10) + short(0) + short(21537) + short(cluster) + long(size)
+
+fn fat(file: Bytes, volume: Volume) -> Bytes
+  count = len(file) / 512
+  var next = [65528, 65535, 65535, 65535]
+  var i = 1
+  while i < count
+    next = next + [4 + i]
+    i = i + 1
+  next = next + [65535]
+  var table = bytes([])
+  for cluster in next
+    table = table + short(cluster)
+  table = with_zeros(table, volume.table * 512)
+  sizes = short(512) + bytes([1]) + short(8) + bytes([2]) + short(512) + short(0) + bytes([248]) + short(volume.table) + short(32) + short(2) + long(64) + long(volume.sectors)
+  first = bytes([235, 60, 144]) + to_bytes("SOOS    ") + sizes + bytes([128, 0, 41]) + long(1) + to_bytes("SOOS       FAT16   ")
+  boot = with_zeros(with_zeros(first, 510) + bytes([85, 170]), 8 * 512)
+  root = with_zeros(entry("EFI        ", 16, 2, 0), 32 * 512)
+  efi = with_zeros(entry(".          ", 16, 2, 0) + entry("..         ", 16, 0, 0) + entry("BOOT       ", 16, 3, 0), 512)
+  folder = with_zeros(entry(".          ", 16, 3, 0) + entry("..         ", 16, 2, 0) + entry("BOOTAA64EFI", 32, 4, len(file)), 512)
+  return with_zeros(boot + table + table + root + efi + folder + file, volume.sectors * 512)
+
+// Partycja zaczyna się od sektora 64. W sektorze 40 jest identyfikator obrazu, po którym jądro poznaje swój dysk.
+fn partitions(volume: Bytes, id: Bytes, sectors: Int) -> Bytes
+  last = sectors - 1
+  // C12A7328-F81F-11D2-BA4B-00A0C93EC93B: partycja, z której startuje UEFI.
+  kind = bytes([40, 115, 42, 193, 31, 248, 210, 17, 186, 75, 0, 160, 201, 62, 201, 59])
+  name = bytes([115, 0, 111, 0, 111, 0, 115, 0])
+  part = kind + slice(id, 0, 16) + huge(64) + huge(63 + len(volume) / 512) + huge(0) + name
+  entries = with_zeros(part, 128 * 128)
+  sum = crc32(entries)
+  protective = with_zeros(bytes([]), 446) + bytes([0, 0, 2, 0, 238, 255, 255, 255]) + long(1) + long(last)
+  first = with_zeros(with_zeros(protective, 510) + bytes([85, 170]), 512)
+  start = first + gpt(1, last, 2, id, sum) + entries
+  mark = with_zeros(start, 40 * 512) + to_bytes("SOOSDISK") + id
+  return with_zeros(with_zeros(mark, 64 * 512) + volume, (sectors - 33) * 512) + entries + gpt(last, 1, sectors - 33, id, sum)
+
+fn gpt(here: Int, other: Int, entries: Int, id: Bytes, sum: Int) -> Bytes
+  last = at_least(here, other)
+  begin = to_bytes("EFI PART") + long(65536) + long(92)
+  end = long(0) + huge(here) + huge(other) + huge(34) + huge(last - 33) + slice(id, 16, 32) + huge(entries) + long(128) + long(128) + long(sum)
+  return with_zeros(begin + long(crc32(begin + long(0) + end)) + end, 512)
+
+fn at_least(a: Int, b: Int) -> Int
+  if a > b
+    return a
+  return b
+
+fn crc32(data: Bytes) -> Int
+  var sum = 4294967295
+  var at_byte = 0
+  while at_byte < len(data)
+    sum = bit_xor(sum, at(data, at_byte))
+    at_byte = at_byte + 1
+    var i = 0
+    while i < 8
+      if sum % 2 == 1
+        sum = bit_xor(sum / 2, 3988292384)
+      else
+        sum = sum / 2
+      i = i + 1
+  return bit_xor(sum, 4294967295)

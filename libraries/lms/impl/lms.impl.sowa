@@ -261,16 +261,21 @@ fn read_hex(text: String) -> Bytes | NotHex
   from = to_bytes(text)
   if len(from) % 2 != 0
     return NotHex
-  var out = []
+  var out = bytes([])
+  // Lista liczb zajmuje osiem razy więcej niż bajty, a paczka ma miliony bajtów, więc lista jest tylko na kawałek.
+  var part = []
   var i = 0
   while i < len(from)
     high = hex_digit(at(from, i))
     low = hex_digit(at(from, i + 1))
     if high < 0 || low < 0
       return NotHex
-    out = out + [high * 16 + low]
+    part = part + [high * 16 + low]
+    if len(part) == 4096
+      out = out + bytes(part)
+      part = []
     i = i + 2
-  return bytes(out)
+  return out + bytes(part)
 
 // Wartość znaku 0-9 albo a-f, a dla innego -1.
 fn hex_digit(c: Int) -> Int

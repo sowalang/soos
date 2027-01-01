@@ -1,0 +1,21 @@
+desc Składa obraz dysku, z którego startuje serwer.
+why disk.md#obraz-dysku
+
+type TooBigError = TooBig
+
+type System
+  desc Jądro, soos, klucz publiczny i podpisane paczki, z którymi serwer startuje.
+
+  kernel: Bytes
+  soos: Bytes
+  key: String
+  packages: List<Bytes>
+
+fn disk(system: System) -> Bytes | StrangeProgram | TooBig
+  desc Cały dysk: tablica partycji i jedna partycja FAT z programem UEFI.
+  why disk.md#układ
+  example disk(System(kernel: to_bytes(""), soos: to_bytes(""), key: "", packages: [])) == StrangeProgram
+
+fn crc32(data: Bytes) -> Int
+  desc Suma kontrolna, której wymaga tablica partycji GPT.
+  example crc32(to_bytes("123456789")) == 3421780262

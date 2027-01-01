@@ -5,3 +5,5 @@ inbox/
 server-inbox/
 *.package
 *.signed
+*.img
+*.img.*

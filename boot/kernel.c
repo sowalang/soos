@@ -1,89 +1,53 @@
-// Jądro soos: sprzęt, konsola, skrzynka na paczki i programy w osobnej pamięci.
+// Jądro soos: konsola, paczki, sieć i programy w osobnej pamięci. Sprzęt jest w plikach hw_.
 // W asemblerze Apple średnik zaczyna komentarz, więc instrukcje dzieli \n.
-// UART PL011, zegar PL031 i wyłączanie przez PSCI mają te same adresy co w maszynie `virt` z QEMU. Losowości, skrzynki i TIMER tam nie ma.
-#include "library.h"
+#include "hw.h"
 
-#define UART 0x09000000UL
-#define RTC 0x09010000UL
-#define ENTROPY 0x09080000UL
-#define MAILBOX 0x090A0000UL
-#define TIMER 0x090B0000UL
-#define RAM 0x40000000UL
-#define RAM_END (RAM + 0x20000000UL)
-// Pamięć: jądro, paczka, zlecenie od soos, sterta soos, programy, stos soos.
-#define MAIL ((u8 *)(RAM + 0x01000000UL))
-#define ORDER ((u8 *)(RAM + 0x02000000UL))
-#define ORDER_SIZE 0x01400000UL
-#define HEAP (RAM + 0x04000000UL)
-#define SLOTS (RAM + 0x10000000UL)
-#define SLOT_SIZE 0x03000000UL
-#define STACK 0x04000000UL
-u64 stack_top = RAM_END;
-u64 heap = HEAP, heap_start = HEAP, heap_end = SLOTS, stack_end = RAM_END, stack_size = STACK;
+u64 stack_top = RAM + RAM_SIZE;
+u64 heap = HEAP, heap_start = HEAP, heap_end = NET, stack_end = RAM + RAM_SIZE, stack_size = STACK;
 
-static inline u32 in(u64 a) { u32 v; __asm__ volatile("ldr %w0, [%1]" : "=r"(v) : "r"(a)); return v; }
-static inline void out(u64 a, u32 v) { __asm__ volatile("str %w0, [%1]" : : "r"(v), "r"(a)); }
-
-static void put_char(u8 c) {
-    while (in(UART + 0x18) & 0x20) {}
-    out(UART, c);
-}
-static void put_text(const char *s) { while (*s) { if (*s == '\n') put_char('\r'); put_char((u8)*s++); } }
-static void put_hex(u64 x) { for (int i = 60; i >= 0; i -= 4) put_char("0123456789abcdef"[(x >> i) & 15]); }
-static void put_number(u64 x) { if (x > 9) put_number(x / 10); put_char((u8)('0' + x % 10)); }
-
-__attribute__((noreturn)) static void power_off(int code) {
-    register u64 x0 __asm__("x0") = 0x84000008UL;
-    register u64 x1 __asm__("x1") = (u64)code;
-    __asm__ volatile("hvc #0" : : "r"(x0), "r"(x1));
-    for (;;) __asm__ volatile("wfi");
-}
+void put_text(const char *s) { while (*s) { if (*s == '\n') hw_put('\r'); hw_put((u8)*s++); } }
+void put_hex(u64 x) { for (int i = 60; i >= 0; i -= 4) hw_put("0123456789abcdef"[(x >> i) & 15]); }
+static void put_number(u64 x) { if (x > 9) put_number(x / 10); hw_put((u8)('0' + x % 10)); }
 
 __attribute__((noreturn)) void fault(u64 esr, u64 elr, u64 far) {
     put_text("\nsoos: wyjątek procesora esr="); put_hex(esr);
     put_text(" elr="); put_hex(elr);
     put_text(" far="); put_hex(far); put_text("\n");
-    power_off(70);
+    hw_off(70);
 }
 
-// ---------- pamięć jądra ----------
-#define NORMAL ((1UL << 10) | (3UL << 8) | (1UL << 2))
-#define NOT_USER (1UL << 54)      // program nie wykona tego kodu
-#define NOT_KERNEL (1UL << 53)    // jądro nie wykona tego kodu
-// Tablica pierwszego poziomu: każdy wpis to 1 GB pod tym samym adresem. 0 to urządzenia, 1 to pamięć, 4 to soos.
-__attribute__((aligned(4096))) static u64 table[512];
-static void use_table(const u64 *t) {
-    __asm__ volatile("dsb ish\nmsr ttbr0_el1, %0\nisb\ntlbi vmalle1\ndsb nsh\nisb" : : "r"(t) : "memory");
+__attribute__((aligned(4096))) u64 table[512];
+void use_table(const u64 *t) {
+    __asm__ volatile("dsb ish\nmsr ttbr0_el1, %0\nisb\ntlbi vmalle1\ndsb nsh\nisb" : : "r"((u64)t + offset) : "memory");
 }
-void mmu_on(void) {
-    table[0] = 0x00000000UL | (1UL << 10) | NOT_USER | NOT_KERNEL | 1;
-    table[1] = 0x40000000UL | NORMAL | NOT_USER | 1;
-    table[4] = 0x100000000UL | NORMAL | NOT_USER | 1;
-    u64 mair = 0xff00UL;
-    u64 tcr = 25UL | (1UL << 8) | (1UL << 10) | (3UL << 12) | (1UL << 23) | (1UL << 32);
-    __asm__ volatile("msr mair_el1, %0\nmsr tcr_el1, %1\nisb" : : "r"(mair), "r"(tcr));
-    use_table(table);
-    u64 s;
-    __asm__ volatile("mrs %0, sctlr_el1" : "=r"(s));
-    s |= (1UL << 0) | (1UL << 2) | (1UL << 12);
-    // Program nie może wyłączyć przerwań (9), czyścić pamięci podręcznej (14, 15, 26) ani usypiać procesora (16).
-    s &= ~((1UL << 9) | (1UL << 14) | (1UL << 15) | (1UL << 16) | (1UL << 26));
-    __asm__ volatile("msr sctlr_el1, %0\nmsr cntkctl_el1, xzr\nisb" : : "r"(s) : "memory");
+u64 clock_ns(void) {
+    u64 c, f;
+    __asm__ volatile("isb\nmrs %0, cntvct_el0\nmrs %1, cntfrq_el0" : "=r"(c), "=r"(f));
+    return c / f * 1000000000UL + c % f * 1000000000UL / f;
 }
+u64 now_ms(void) { return clock_ns() / 1000000; }
 
 // ---------- programy ----------
+#define APPS 4
 // Każdy program ma własną tablicę stron: swój kod tylko do czytania, swoją stertę i stos, a poza tym nic.
-#define CODE 0x100000000UL
-#define CODE_SIZE 0x400000UL
+#define CODE_SIZE 0x800000UL
 #define LIBRARY 0x110000000UL
 #define LIBRARY_SIZE 0x200000UL
 #define APP_HEAP 0x120000000UL
 #define APP_STACK 0x130000000UL
 #define BLOCK 0x200000UL
+// Bloki w miejscu programu: tablice stron, kod (4), biblioteka, sterta (48), stos (3).
+#define HEAP_BLOCK 6
+#define HEAP_BLOCKS 48
+#define STACK_BLOCK (HEAP_BLOCK + HEAP_BLOCKS)
+#define BLOCKS (STACK_BLOCK + 3)
 
 typedef struct { u64 x[31], sp, pc, pstate, q[64], fpcr, fpsr; } Context;   // kolejność zna start.s
-typedef struct { Context c; char name[32]; int running; u64 wake, base; u8 text[200]; u32 text_len; u8 last; } App;
-__attribute__((aligned(16))) static App apps[4];
+typedef struct {
+    Context c; char name[32]; int running, waiting, event; u64 wake, base, again; u32 ports[8], port_count;
+    u8 text[200]; u32 text_len; u8 last;
+} App;
+__attribute__((aligned(16))) static App apps[APPS];
 int enter_app(Context *c);
 
 typedef struct { u64 addr; u32 size, room, exec, zero; } Region;
@@ -94,7 +58,7 @@ static void fill_u64(u64 *p, u64 n) { for (u64 i = 0; i < n; i++) { p[i] = 0; __
 // Miejsce w pamięci na kawałek programu albo 0, gdy adres jest zły.
 static u64 place(App *a, u64 addr, u64 room) {
     if (addr >= CODE && room <= CODE_SIZE && addr - CODE <= CODE_SIZE - room) return a->base + BLOCK + (addr - CODE);
-    if (addr >= LIBRARY && room <= LIBRARY_SIZE && addr - LIBRARY <= LIBRARY_SIZE - room) return a->base + 3 * BLOCK + (addr - LIBRARY);
+    if (addr >= LIBRARY && room <= LIBRARY_SIZE && addr - LIBRARY <= LIBRARY_SIZE - room) return a->base + 5 * BLOCK + (addr - LIBRARY);
     return 0;
 }
 
@@ -115,15 +79,16 @@ static int image_ok(const Image *m, u64 len) {
 }
 
 static void load_app(App *a, const Image *m) {
-    fill_u64((u64 *)a->base, 21 * BLOCK / 8);
+    fill_u64((u64 *)a->base, BLOCKS * BLOCK / 8);
     memset(&a->c, 0, sizeof a->c);
-    u64 *top = (u64 *)a->base, *middle = top + 512, *code = top + 1024, *library = top + 2048;
+    u64 *top = (u64 *)a->base, *middle = top + 512, *code = top + 1024, *library = top + 3072;
     u64 user = NORMAL | NOT_KERNEL | (1UL << 6);
-    top[0] = table[0]; top[1] = table[1]; top[4] = (u64)middle | 3;
-    middle[0] = (u64)code | 3; middle[1] = (u64)(code + 512) | 3;
-    middle[(LIBRARY - CODE) / BLOCK] = (u64)library | 3;
-    for (u64 i = 0; i < 16; i++) middle[(APP_HEAP - CODE) / BLOCK + i] = (a->base + (4 + i) * BLOCK) | user | NOT_USER | 1;
-    middle[(APP_STACK - CODE) / BLOCK] = (a->base + 20 * BLOCK) | user | NOT_USER | 1;
+    for (int i = 0; i < 16; i++) top[i] = table[i];
+    top[4] = ((u64)middle + offset) | 3;
+    for (u64 i = 0; i < 4; i++) middle[i] = ((u64)(code + i * 512) + offset) | 3;
+    middle[(LIBRARY - CODE) / BLOCK] = ((u64)library + offset) | 3;
+    for (u64 i = 0; i < HEAP_BLOCKS; i++) middle[(APP_HEAP - CODE) / BLOCK + i] = (a->base + offset + (HEAP_BLOCK + i) * BLOCK) | user | NOT_USER | 1;
+    for (u64 i = 0; i < 3; i++) middle[(APP_STACK - CODE) / BLOCK + i] = (a->base + offset + (STACK_BLOCK + i) * BLOCK) | user | NOT_USER | 1;
     const u8 *data = (const u8 *)(m + 1);
     for (u32 i = 0; i < m->count; i++) {
         Region r = m->regions[i];
@@ -132,16 +97,17 @@ static void load_app(App *a, const Image *m) {
         data += r.size;
         for (u64 k = 0; k < r.room; k += 4096) {
             u64 *pages = r.addr >= LIBRARY ? library : code, n = (r.addr + k - (r.addr >= LIBRARY ? LIBRARY : CODE)) / 4096;
-            pages[n] = (to + k) | user | 3 | (r.exec ? 1UL << 7 : NOT_USER);
+            pages[n] = (to + k + offset) | user | 3 | (r.exec ? 1UL << 7 : NOT_USER);
         }
         for (u64 k = 0; k < r.size; k += 64) __asm__ volatile("dc cvau, %0" : : "r"(to + k));
     }
     __asm__ volatile("dsb ish\nic iallu\ndsb ish\nisb" : : : "memory");
     a->c.x[0] = m->main;
     a->c.pc = m->begin;
-    a->c.sp = APP_STACK + BLOCK;
+    a->c.sp = APP_STACK + 3 * BLOCK;
     a->text_len = 0; a->last = 0;
-    a->wake = 0;
+    a->wake = 0; a->again = 0;
+    a->waiting = a->event = 0;
     a->running = 1;
 }
 
@@ -152,13 +118,13 @@ static int server;
 static void app_line(App *a) {
     if (!server) put_text("\r\x1b[K");
     put_text(a->name); put_text(" | ");
-    for (u32 i = 0; i < a->text_len; i++) put_char(a->text[i]);
+    for (u32 i = 0; i < a->text_len; i++) hw_put(a->text[i]);
     put_text("\n");
     a->text_len = 0;
 }
 static void back_to_prompt(void) {
-    for (u64 i = 0; i < partial_len; i++) put_char(partial[i]);
-    for (u64 i = 0; i < line_end; i++) put_char(line[i]);
+    for (u64 i = 0; i < partial_len; i++) hw_put(partial[i]);
+    for (u64 i = 0; i < line_end; i++) hw_put(line[i]);
 }
 // Znaki sterujące terminalem znikają, bo program mógłby nimi udawać konsolę soos.
 static void app_char(App *a, u8 c) {
@@ -169,28 +135,35 @@ static void app_char(App *a, u8 c) {
     a->text[a->text_len++] = c;
     if (a->text_len == sizeof a->text) app_line(a);
 }
-static void stop_app(App *a, const char *why, u64 number, int hex) {
+static void stop_app(App *a, const char *why, u64 number, int hex, int broken) {
     if (a->text_len) app_line(a);
     if (!server) put_text("\r\x1b[K");
     put_text("soos: "); put_text(a->name); put_text(why);
     if (hex) put_hex(number); else put_number(number);
     put_text("\n");
     a->running = 0;
+    // Po sekundzie jądro mówi soos, że program się zepsuł, a soos decyduje, czy uruchomić go jeszcze raz.
+    if (broken) a->again = now_ms() + 1000;
+    net_drop((int)(a - apps));
 }
 
-static u64 clock_ns(void) {
-    u64 c, f;
-    __asm__ volatile("isb\nmrs %0, cntvct_el0\nmrs %1, cntfrq_el0" : "=r"(c), "=r"(f));
-    return c / f * 1000000000UL + c % f * 1000000000UL / f;
-}
-
-// Czyta bajt programu z takimi prawami, jakie ma program. Zły adres daje 0.
-static int app_byte(u64 addr, u8 *c) {
-    u64 p;
-    __asm__ volatile("at s1e0r, %1\nisb\nmrs %0, par_el1" : "=r"(p) : "r"(addr));
+// Kawałek pamięci programu, najwyżej do końca strony, z takimi prawami, jakie ma program. Zły adres daje 0.
+static u8 *app_memory(u64 addr, u64 *n, int write) {
+    u64 p, left = 4096 - addr % 4096;
+    if (write) __asm__ volatile("at s1e0w, %1\nisb\nmrs %0, par_el1" : "=r"(p) : "r"(addr));
+    else __asm__ volatile("at s1e0r, %1\nisb\nmrs %0, par_el1" : "=r"(p) : "r"(addr));
     if (p & 1) return 0;
-    *c = *(u8 *)((p & 0xfffffffff000UL) | (addr & 4095));
-    return 1;
+    if (*n > left) *n = left;
+    return (u8 *)((p & 0xfffffffff000UL) - offset + addr % 4096);
+}
+// Budzi program, który czeka na sieć.
+void net_event(int owner) { if (owner < APPS) apps[owner].event = 1; }
+static u64 until(u64 ns) { return clock_ns() + (ns < 1UL << 60 ? ns : 1UL << 60); }
+
+// Program słucha tylko na portach, na które zgodził się człowiek.
+static int listen_for(App *a, u64 port) {
+    for (u32 i = 0; i < a->port_count; i++) if (a->ports[i] == port) return net_listen((int)(a - apps), (u32)port);
+    return 0;
 }
 
 static void serve(App *a) {
@@ -200,44 +173,62 @@ static void serve(App *a) {
     if (kind == 0x20 || kind == 0x24) {
         u64 far;
         __asm__ volatile("mrs %0, far_el1" : "=r"(far));
-        stop_app(a, " zatrzymany: sięgnął po cudzą pamięć pod adresem ", far, 1);
-    } else if (kind != 0x15) stop_app(a, " zatrzymany: niedozwolona instrukcja pod adresem ", a->c.pc, 1);
-    else if (x[8] == 0) stop_app(a, " skończył z kodem ", x[0] & 255, 0);
-    else if (x[8] == 1) {
-        u8 c;
-        for (u64 i = 0; i < x[1] && i < 1024; i++) {
-            if (!app_byte(x[0] + i, &c)) { stop_app(a, " zatrzymany: zły adres tekstu ", x[0] + i, 1); return; }
-            app_char(a, c);
-        }
-    } else if (x[8] == 2) { x[0] = clock_ns(); x[1] = in(RTC); }
-    else if (x[8] == 3) x[0] = in(ENTROPY);
-    else if (x[8] == 4) a->wake = clock_ns() + (x[0] < 1UL << 60 ? x[0] : 1UL << 60);
-    else stop_app(a, " zatrzymany: nieznane wywołanie ", x[8], 0);
+        stop_app(a, " zatrzymany: sięgnął po cudzą pamięć pod adresem ", far, 1, 1);
+        return;
+    }
+    if (kind != 0x15) { stop_app(a, " zatrzymany: niedozwolona instrukcja pod adresem ", a->c.pc, 1, 1); return; }
+    int me = (int)(a - apps);
+    u64 n = x[2], what = x[8];
+    u8 *m = 0;
+    if (what == 1) n = x[1] < 1024 ? x[1] : 1024;
+    if (what == 10) n = CONNS;
+    if (((what == 1 || what == 7 || what == 8) && n) || what == 10) {
+        u64 addr = what == 7 || what == 8 ? x[1] : x[0];
+        m = app_memory(addr, &n, what == 7 || what == 10);
+        if (!m || (what == 10 && n < CONNS)) { stop_app(a, " zatrzymany: zły adres danych ", addr, 1, 1); return; }
+    }
+    if (what == 0) stop_app(a, " skończył z kodem ", x[0] & 255, 0, (x[0] & 255) != 0);
+    else if (what == 1) { for (u64 i = 0; i < n; i++) app_char(a, m[i]); x[0] = n; }
+    else if (what == 2) { x[0] = clock_ns(); x[1] = hw_unix(); }
+    else if (what == 3) x[0] = hw_random();
+    else if (what == 4) a->wake = until(x[0]);
+    else if (what == 5) x[0] = (u64)listen_for(a, x[0]);
+    else if (what == 6) { u32 ip = 0; x[0] = (u64)(i64)net_accept(me, (u32)x[0], &ip); x[1] = ip; }
+    else if (what == 7) x[0] = n ? (u64)net_read(me, (u32)x[0], m, n, x[3] != 0) : 0;
+    else if (what == 8) x[0] = n ? (u64)net_write(me, (u32)x[0], m, n) : 0;
+    else if (what == 9) net_close(me, (u32)x[0], x[1] != 0);
+    else if (what == 10) for (u32 i = 0; i < CONNS; i++) m[i] = net_state(me, i);
+    else if (what == 11) { a->wake = until(x[0]); a->waiting = 1; }
+    else stop_app(a, " zatrzymany: nieznane wywołanie ", what, 0, 1);
 }
 
+static int asleep(App *a) {
+    if (a->wake > clock_ns() && !(a->waiting && a->event)) return 1;
+    if (a->waiting) { a->waiting = a->event = 0; a->wake = 0; }
+    return 0;
+}
 // Każdy działający program dostaje 10 ms. Zegar przerywa go, nawet gdy kręci się w pętli. Zwraca 0, gdy żaden nie ma nic do zrobienia.
 static int run_apps(void) {
     int any = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < APPS; i++) {
         App *a = &apps[i];
-        if (!a->running || a->wake > clock_ns()) continue;
+        if (!a->running || asleep(a)) continue;
         any = 1;
         u32 before = a->text_len;
         u64 f, state;
         __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-        __asm__ volatile("msr cntv_tval_el0, %0\nmsr cntv_ctl_el0, %1\nisb" : : "r"(f / 100), "r"(1UL));
-        out(TIMER, 1);
+        hw_timer(f / 100);
         use_table((u64 *)a->base);
         int shown = 0;
         while (a->running) {
             __asm__ volatile("isb\nmrs %0, cntv_ctl_el0" : "=r"(state));
-            if (state & 4 || a->wake > clock_ns()) break;
+            if (state & 4 || asleep(a)) break;
             if (enter_app(&a->c)) break;
             serve(a);
             if (a->text_len < before || !a->running) shown = 1;
             before = a->text_len;
         }
-        __asm__ volatile("msr cntv_ctl_el0, xzr\nisb");
+        hw_timer(0);
         use_table(table);
         if (shown && !server) back_to_prompt();
     }
@@ -249,31 +240,89 @@ static u64 order_len;
 static int digit(u8 c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
 static int same(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 
-// "start NAZWA PROGRAM", a program jest w zapisie szesnastkowym. Nowa wersja zajmuje miejsce starej.
+// "start NAZWA port:80 PROGRAM", a program jest w zapisie szesnastkowym. Portów może nie być. Nowa wersja zajmuje miejsce starej.
+static int accepted;
 static void start_app(u8 *s, u64 n) {
     char name[32];
     u64 i = 0, len = 0;
     while (i < n && i < 31 && s[i] != ' ') { name[i] = (char)s[i]; i++; }
     name[i] = 0;
     if (i == 0 || i == n || s[i] != ' ') return;
+    u32 ports[8], count = 0;
+    i++;
+    while (i + 5 < n && !memcmp(s + i, "port:", 5)) {
+        u32 port = 0;
+        for (i += 5; i < n && s[i] >= '0' && s[i] <= '9' && port < 65536; i++) port = port * 10 + (u32)(s[i] - '0');
+        if (count < 8) ports[count++] = port;
+        i++;
+    }
     Image *m = (Image *)ORDER;
-    for (i++; i + 1 < n; i += 2) ORDER[len++] = (u8)(digit(s[i]) << 4 | digit(s[i + 1]));
+    for (; i + 1 < n; i += 2) ORDER[len++] = (u8)(digit(s[i]) << 4 | digit(s[i + 1]));
     if (!image_ok(m, len)) { put_text("soos: "); put_text(name); put_text(" to nie jest program, nic nie uruchamiam\n"); return; }
     App *to = 0;
-    for (int k = 3; k >= 0; k--) if (!apps[k].running) to = &apps[k];
-    for (int k = 0; k < 4; k++) if (apps[k].running && same(apps[k].name, name)) to = &apps[k];
+    for (int k = APPS - 1; k >= 0; k--) if (!apps[k].running) to = &apps[k];
+    for (int k = 0; k < APPS; k++) if (apps[k].running && same(apps[k].name, name)) to = &apps[k];
     if (!to) { put_text("soos: działają już cztery programy, więcej się nie zmieści\n"); return; }
     to->base = SLOTS + (u64)(to - apps) * SLOT_SIZE;
     memcpy(to->name, name, sizeof name);
+    net_drop((int)(to - apps));
     load_app(to, m);
+    memcpy(to->ports, ports, sizeof ports);
+    to->port_count = count;
+    accepted = 1;
 }
 static void run_order(void) {
     if (order_len > 6 && !memcmp(ORDER, "start ", 6)) start_app(ORDER + 6, order_len - 6);
-    else { for (u64 i = 0; i < order_len; i++) put_char(ORDER[i]); put_text("\n"); }
+    else { for (u64 i = 0; i < order_len; i++) hw_put(ORDER[i]); put_text("\n"); }
     order_len = 0;
 }
 
+// ---------- paczki przez sieć ----------
+// Nadawca wysyła całą paczkę na ten port, kończy wysyłanie i czyta odpowiedź soos. Port jest otwarty dla każdego, bo liczy się tylko podpis.
+#define PACKAGE_PORT 7070
+#define PACKAGE_SIZE 0x00800000u    // więcej nie zajmuje żaden program, a soos musi mieć na nią pamięć
+#define ME APPS
+static int sender = -1;
+static u32 got;
+static u64 give_up, rest, checking;
+static u32 uploaded(void) {
+    u32 ip;
+    if (sender < 0) {
+        if (now_ms() < rest || (sender = net_accept(ME, PACKAGE_PORT, &ip)) < 0) return 0;
+        got = 0;
+        give_up = now_ms() + 120000;
+    }
+    i64 n = net_read(ME, (u32)sender, MAIL + got, PACKAGE_SIZE + 1 - got, 0);
+    if (n > 0) got += (u32)n;
+    if (n == 0 && got && got <= PACKAGE_SIZE) { checking = now_ms(); return got; }
+    if (n == 0 || n == -2 || got > PACKAGE_SIZE || now_ms() > give_up) { net_close(ME, (u32)sender, 1); sender = -1; }
+    return 0;
+}
+static void reply(const char *s) { put_text(s); net_write(ME, (u32)sender, (const u8 *)s, strlen(s)); }
+// Sprawdzanie podpisu zatrzymuje programy. Po złej paczce następna czeka więc dziewięć razy dłużej, niż trwało sprawdzanie.
+static void answered(void) {
+    if (accepted) {
+        int saved = hw_save(MAIL, got);
+        if (saved <= 0) reply(saved ? "Uwaga: nie udało się zapisać paczki na dysku, po restarcie wróci poprzednia wersja.\n" : "Uwaga: nie ma dysku, po restarcie wróci wersja z obrazu.\n");
+    } else rest = now_ms() + 9 * (now_ms() - checking);
+    checking = 0;
+    net_close(ME, (u32)sender, 1);
+    sender = -1;
+}
+void net_address(u32 ip) {
+    put_text("soos: adres ");
+    for (int i = 24; i >= 0; i -= 8) { put_number(ip >> i & 255); put_text(i ? "." : "\n"); }
+}
+static void network(void) {
+    static u64 tick;
+    hw_poll();
+    if (now_ms() >= tick) { net_tick(); tick = now_ms() + 10; }
+    net_flush();
+    hw_push();
+}
+
 void sys_write(int fd, const u8 *b, u64 n) {
+    if (fd == 1 && checking) net_write(ME, (u32)sender, b, n);
     for (u64 i = 0; i < n; i++) {
         u8 c = b[i];
         if (fd == 2) {
@@ -281,9 +330,9 @@ void sys_write(int fd, const u8 *b, u64 n) {
             else if (order_len < ORDER_SIZE) ORDER[order_len++] = c;
             continue;
         }
-        if (c == '\n') { put_char('\r'); partial_len = 0; }
+        if (c == '\n') { hw_put('\r'); partial_len = 0; }
         else if (partial_len < sizeof partial) partial[partial_len++] = c;
-        put_char(c);
+        hw_put(c);
     }
 }
 
@@ -302,7 +351,21 @@ static int edit(int c) {
     if ((c < 32 && c != '\n') || (line_end == sizeof line - 1 && c != '\n')) return 0;
     line[line_end++] = (u8)c;
     if (c == '\n') { put_text("\n"); partial_len = 0; return 1; }
-    put_char((u8)c);
+    hw_put((u8)c);
+    return 0;
+}
+// Programy, które się zepsuły: dla soos to wiersz "stopped NAZWA".
+static int stopped_line(void) {
+    for (int i = 0; i < APPS; i++) {
+        App *a = &apps[i];
+        if (a->running || !a->again || now_ms() < a->again) continue;
+        a->again = 0;
+        memcpy(line, "stopped ", 8);
+        line_end = 8 + strlen(a->name);
+        memcpy(line + 8, a->name, strlen(a->name));
+        line[line_end++] = '\n';
+        return 1;
+    }
     return 0;
 }
 i64 sys_read(void *b, u64 n) {
@@ -310,21 +373,28 @@ i64 sys_read(void *b, u64 n) {
     u64 k = 0;
     if (!mail_size && line_at == line_end) {
         line_at = line_end = 0;
+        if (checking) answered();
         for (;;) {
-            if (line_end == 0 && (mail_size = in(MAILBOX))) {
-                out(MAILBOX + 8, (u32)(u64)MAIL);
+            if (line_end == 0) {
+                if ((mail_size = hw_mail())) { if (!hw_take_mail(MAIL)) mail_size = 0; }
+                else mail_size = uploaded();
+            }
+            if (mail_size) {
                 mail_at = 0;
+                accepted = 0;
                 if (!server) put_text("\r\x1b[K");
                 break;
             }
+            if (server && stopped_line()) break;
             // Na serwerze jądro w ogóle nie czyta klawiatury.
-            if (!server && !(in(UART + 0x18) & 0x10)) {
-                int c = (int)(in(UART) & 255);
+            int c = server ? -1 : hw_key();
+            if (c >= 0) {
                 if (c == 4 && line_end == 0) return 0;
                 if (edit(c)) break;
                 continue;
             }
-            if (!run_apps()) __asm__ volatile("wfi");
+            network();
+            if (!run_apps()) hw_idle();
         }
     }
     // Paczka to dla soos wiersz "package" z treścią w zapisie szesnastkowym.
@@ -339,15 +409,14 @@ i64 sys_read(void *b, u64 n) {
     return (i64)k;
 }
 
-void sys_sleep(u64 ns) { u64 end = clock_ns() + ns; while (clock_ns() < end) run_apps(); }
-void sys_time(u64 *ns, u64 *unix_time) { *ns = clock_ns(); *unix_time = in(RTC); }
-// Gdy tego urządzenia nie ma, procesor zgłasza wyjątek i system staje: udawana losowość byłaby dziurą.
-u32 sys_random(void) { return in(ENTROPY); }
-void sys_exit(int code) { if (order_len) run_order(); power_off(code); }
+void sys_sleep(u64 ns) { u64 end = until(ns); while (clock_ns() < end) { network(); run_apps(); } }
+void sys_time(u64 *ns, u64 *unix_time) { *ns = clock_ns(); *unix_time = hw_unix(); }
+u32 sys_random(void) { return hw_random(); }
+void sys_exit(int code) { if (order_len) run_order(); hw_off(code); }
 
 // entry: main programu w Sowie, key: klucz publiczny, gdy maszyna startuje jako serwer, albo 0.
 void kmain(int (*entry)(int, char **), char *key) {
     argv_[0] = "soos"; argc_ = 1;
-    if (key) { server = 1; argv_[argc_++] = "server"; argv_[argc_++] = key; }
+    if (key) { server = 1; net_listen(ME, PACKAGE_PORT); argv_[argc_++] = "server"; argv_[argc_++] = key; }
     sys_exit(entry(argc_, argv_));
 }

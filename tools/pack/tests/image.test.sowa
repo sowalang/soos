@@ -1,0 +1,53 @@
+test Adresy funkcji i zmiennych wątku trafiają na swoje miejsca
+  program = flat(small(), small(), "") as Flat
+  program.first == 4294967296
+  program.main == 4294967304
+  len(program.memory) == 16384
+  // _write, potem funkcja, której biblioteka nie ma, czyli _missing, a znacznik zostaje zerem.
+  slice(program.memory, 12288, 12312) == to_little(4294968320, 8) + to_little(4294967808, 8) + to_little(0, 8)
+  slice(program.memory, 12312, 12360) == to_little(4294968064, 8) + to_little(0, 16) + to_little(4294968064, 8) + to_little(0, 16)
+  (flat(small(), small(), "_efi_main") as Flat).main == 4294967300
+  flat(small(), small(), "_nie_ma") == StrangeProgram
+
+test ldapur i stlur zamieniają się w ldur i stur, a inne instrukcje zostają
+  program = flat(small(), small(), "") as Flat
+  slice(program.memory, 0, 20) == bytes([37, 81, 95, 184, 32, 0, 0, 248, 32, 0, 96, 153, 32, 4, 64, 153, 32, 0, 64, 185])
+
+test Ucięty program to nie jest program
+  for size in [0, 31, 32, 39, 100, 615, 1030, 1378]
+    flat(slice(small(), 0, size), small(), "") == StrangeProgram
+  for size in [0, 31, 32, 39, 100, 615, 1030, 1378]
+    image(small(), slice(small(), 0, size)) == StrangeProgram
+
+test Zepsuty nagłówek i kawałki, które na siebie zachodzą, to nie jest program
+  // Nagłówek ma 32 bajty, a opis __DATA zaczyna się od 256: adres jest 24 bajty dalej, a rozmiar w pamięci 32.
+  for change in [[0, 0], [4, 0], [16, 9], [36, 7], [38, 255], [281, 16], [291, 1]]
+    flat(replace_at(small(), at(change, 0), at(change, 1)), small(), "") == StrangeProgram
+  // Cały program może mieć dokładnie 16 MB.
+  whole_room = replace_at(replace_at(small(), 289, 208), 290, 255)
+  len((flat(whole_room, small(), "") as Flat).memory) == 16777216
+  flat(replace_at(whole_room, 288, 1), small(), "") == StrangeProgram
+
+test Obraz programu ma nagłówek, który czyta jądro
+  b = image(small(), small()) as Bytes
+  slice(b, 0, 24) == to_bytes("SOOS") + to_little(4, 4) + to_little(4294967552, 8) + to_little(4294967304, 8)
+  slice(b, 24, 48) == to_little(4294967296, 8) + to_little(20, 4) + to_little(8192, 4) + to_little(1, 4) + to_little(0, 4)
+  slice(b, 48, 72) == to_little(4294979584, 8) + to_little(72, 4) + to_little(4096, 4) + to_little(0, 4) + to_little(0, 4)
+  len(b) == 216 + 2 * (20 + 72)
+
+// Skrót jest z układu, z którego naprawdę wstaje maszyna. Gdy celowo zmieniasz układ, sprawdź obraz przez ./soos run i dopiero wtedy wpisz nowy.
+test Układ dysku nie zmienia się przypadkiem
+  b = disk(System(kernel: small(), soos: small(), key: "ab", packages: [to_bytes("raz"), to_bytes("dwa")])) as Bytes
+  slice(b, 510, 520) == bytes([85, 170]) + to_bytes("EFI PART")
+  slice(b, 40 * 512, 40 * 512 + 8) == to_bytes("SOOSDISK")
+  len(b) % 1048576 == 0
+  to_hex(lms.hash(b)) == "b16c81c51814915f6b67804708431da5fdbc14806519a7828f3ad5b128143399"
+
+test Dysk mieści paczki do 8 MB i ani bajtu więcej
+  // 16384 bajty soos, 3 bajty klucza, 72 bajty nagłówka i 8 bajtów długości.
+  room = 8388608 - 16384 - 3 - 72 - 8
+  b = disk(System(kernel: small(), soos: small(), key: "ab", packages: [with_zeros(bytes([1]), room)])) as Bytes
+  len(b) == 9437184
+  // Tu kończą się tablice partycji i plików, a zaczyna program.
+  to_hex(lms.hash(slice(b, 0, 131072))) == "2b07202a01a81bcb74faeb1678c826c495449c47bdf56ec280c27eea6c0bb678"
+  disk(System(kernel: small(), soos: small(), key: "ab", packages: [with_zeros(bytes([1]), room + 1)])) == TooBig

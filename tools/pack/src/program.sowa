@@ -1,0 +1,29 @@
+desc Zamienia program z sowa build na obraz, który rozumie soos.
+why image.md#obraz-programu
+
+type PackError = StrangeProgram | TooManyParts
+
+fn image(program: Bytes, library: Bytes) -> Bytes | StrangeProgram | TooManyParts
+  desc Obraz programu połączonego z biblioteką.
+  why image.md#układ
+  example image(to_bytes("program"), to_bytes("")) == StrangeProgram
+
+type Flat
+  desc Cała pamięć programu od adresu first i adres, od którego program zaczyna.
+
+  main: Int
+  first: Int
+  memory: Bytes
+
+fn flat(program: Bytes, library: Bytes, start: String) -> Flat | StrangeProgram
+  desc Pamięć programu połączonego z biblioteką. Pusty start to zwykłe main.
+  example flat(to_bytes("program"), to_bytes(""), "") == StrangeProgram
+
+fn to_little(x: Int, size: Int) -> Bytes
+  desc Liczba z najmłodszym bajtem na początku.
+  example to_little(258, 4) == bytes([2, 1, 0, 0])
+
+fn with_zeros(data: Bytes, size: Int) -> Bytes
+  desc Dopisuje zera do podanej długości. Dłuższych danych nie skraca.
+  example with_zeros(bytes([7]), 3) == bytes([7, 0, 0])
+  example with_zeros(bytes([7, 8]), 1) == bytes([7, 8])
