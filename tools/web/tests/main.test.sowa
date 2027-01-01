@@ -1,0 +1,28 @@
+test Przykłady z RFC 4648 i wszystkie znaki alfabetu
+  base64(to_bytes("")) == ""
+  base64(to_bytes("f")) == "Zg=="
+  base64(to_bytes("fo")) == "Zm8="
+  base64(to_bytes("foo")) == "Zm9v"
+  base64(to_bytes("foobar")) == "Zm9vYmFy"
+  base64(bytes([0, 16, 131, 16, 81, 135, 32, 146, 139, 48, 211, 143, 65, 20, 147, 81, 85, 151, 97, 150, 155, 113, 215, 159, 130, 24, 163, 146, 89, 167, 162, 154, 171, 178, 219, 175, 195, 28, 179, 211, 93, 183, 227, 158, 187, 243, 223, 191])) == "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  base64(bytes([255, 255])) == "//8="
+  base64(bytes([0, 0, 64])) == "AABA"
+  base64(bytes([0, 16])) == "ABA="
+
+test Pliki stają w miejscu swoich wierszy, a reszta strony się nie zmienia
+  files.write("page", "<p>{{ text a }}</p>\n{{ text a }}\n{{ base64 b }}\n{{ inne b }}\n") is FileSaved
+  files.write("a", "raz\n{{ text a }}") is FileSaved
+  files.write_bytes("b", bytes([0, 255])) is FileSaved
+  run = run_main(args: ["page", "out"])
+  run.code == 0
+  run.errors == ""
+  files.read("out") == "<p>{{ text a }}</p>\nraz\n{{ text a }}\nAP8=\n{{ inne b }}\n"
+
+test Bez pliku strona nie powstaje
+  files.write("page", "{{ text a }}\n") is FileSaved
+  a = run_main(args: ["page", "out"])
+  a.code == 1
+  a.errors == "nie można przeczytać pliku a\n"
+  files.read("out") is NoFile
+  run_main(args: ["page2", "out"]).errors == "nie można przeczytać pliku page2\n"
+  run_main(args: ["page"]).errors == "użycie: web STRONA WYNIK\n"

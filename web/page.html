@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<title>soos w przeglądarce</title>
+<style>
+:root { color-scheme: light dark; --page: #e6eaee; --panel: #f9fafb; --text: #17202a; --quiet: #55616e; --line: #c5ccd4; --strong: #1f4f7a; --on-strong: #fff; --night: #101820; --moon: #dfe7ee; --eye: #ffb938; }
+@media (prefers-color-scheme: dark) { :root { --page: #0b1015; --panel: #151d25; --text: #e3e9ef; --quiet: #98a5b2; --line: #2c3843; --strong: #8fc1ec; --on-strong: #0b1015; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; gap: 1rem; padding: 1rem clamp(1rem, 3vw, 2.5rem) 1.5rem; background: var(--page); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--eye); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1; letter-spacing: -.03em; display: flex; align-items: center; gap: .1em; }
+h1 i { width: .58em; height: .58em; border-radius: 50%; background: radial-gradient(circle, var(--night) 32%, var(--eye) 36%); margin-top: .18em; }
+header p { margin: 0 auto 0 0; flex: 0 1 65ch; min-width: min(20rem, 100%); color: var(--quiet); font-size: .95rem; }
+.modes { display: flex; border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; background: var(--panel); }
+.modes button { border: 0; background: none; padding: .5rem 1.1rem; }
+.modes button:focus-visible { outline-offset: -3px; }
+.modes [aria-pressed=true] { background: var(--strong); color: var(--on-strong); }
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1rem; min-height: 34rem; }
+section { min-width: 0; display: flex; flex-direction: column; }
+h2 { margin: 0; font-size: 1rem; }
+.machine { background: var(--night); color: var(--moon); border-radius: .8rem; overflow: hidden; }
+.machine > .bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem .6rem .6rem 1rem; }
+.machine button { border: 1px solid #3c4a57; border-radius: .5rem; background: #1b2630; padding: .3rem .75rem; font-size: .9rem; }
+.machine button:hover { background: #273542; }
+.screen { position: relative; flex: 1; min-height: 20rem; }
+.screen pre { position: absolute; inset: 0; margin: 0; padding: .4rem 1rem 1rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .9rem/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.screen textarea { position: absolute; left: 1rem; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; }
+.screen b { background: #5d6b78; }
+.screen:focus-within b { background: var(--eye); }
+.keys { display: flex; flex-wrap: wrap; gap: .5rem; padding: .6rem 1rem 1rem; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.keys .now { background: var(--eye); border-color: var(--eye); color: var(--night); }
+.keys .now:hover { background: #ffd07a; }
+.outside { gap: 1rem; }
+.outside > div { background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; }
+.send { padding: 1rem; }
+.send p { margin: .15rem 0 .8rem; color: var(--quiet); font-size: .95rem; }
+.packages { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem; }
+.packages button { text-align: left; border: 1px solid var(--line); border-radius: .6rem; background: var(--page); padding: .55rem .8rem; }
+.packages button:hover:enabled { border-color: var(--strong); }
+.packages button:disabled { opacity: .55; cursor: default; }
+.packages small { display: block; color: var(--quiet); line-height: 1.35; }
+#answer { margin: .8rem 0 0; padding-left: .8rem; border-left: 3px solid var(--line); color: var(--text); white-space: pre-line; }
+#answer.yes { border-color: #2f9e62; } #answer.no { border-color: #d0453a; }
+.browser { flex: 1; min-height: 20rem; display: flex; flex-direction: column; overflow: hidden; }
+.browser form { display: flex; align-items: center; gap: .5rem; padding: .5rem; border-bottom: 1px solid var(--line); }
+.browser input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 2rem; background: var(--page); padding: .3rem .9rem; font-size: .9rem; }
+.browser form button { border: 1px solid var(--line); border-radius: 2rem; background: none; padding: .3rem .9rem; font-size: .9rem; }
+.browser iframe { flex: 1; border: 0; width: 100%; }
+.browser > p { margin: auto; padding: 2rem; max-width: 36ch; text-align: center; color: var(--quiet); }
+[hidden] { display: none !important; }
+@media (max-width: 56rem) { main { grid-template-columns: minmax(0, 1fr); } .screen { min-height: 22rem; } }
+</style>
+</head>
+<body>
+<header>
+<h1 aria-label="soos">s<i></i><i></i>s</h1>
+<p>Mały system operacyjny w Sowie. Cały komputer, na którym działa, jest na tej stronie, a strona niczego nie wysyła do internetu.</p>
+<div class="modes" role="group" aria-label="Gdzie działa soos"><button id="home">Dom</button><button id="server">Serwer</button></div>
+</header>
+<main>
+<section class="machine" aria-label="Konsola soos">
+<div class="bar"><h2 id="title"></h2><button id="restart"></button></div>
+<div class="screen" id="screen"><pre id="text" role="log" tabindex="-1"></pre><textarea id="input" aria-label="Klawiatura" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea></div>
+<div class="keys" id="keys"></div>
+</section>
+<section class="outside">
+<div class="send"><h2 id="sendTitle"></h2><p id="sendText"></p><div class="packages" id="packages"></div><p id="answer" role="status" hidden></p><input type="file" id="file" hidden></div>
+<div class="browser"><form id="go"><input id="url" aria-label="Adres" spellcheck="false" autocapitalize="off"><button>Otwórz</button></form><p id="nothing"></p><iframe id="view" title="Strona z programu w soos" sandbox="allow-scripts allow-forms" hidden></iframe></div>
+</section>
+</main>
+<script type="text/plain" id="machine.wasm">
+{{ base64 .sowa/web/machine.wasm }}
+</script>
+<script type="text/plain" id="memory">
+{{ base64 .sowa/web/memory }}
+</script>
+<script type="text/plain" id="key">
+{{ text .sowa/web/key/public }}
+</script>
+<script type="text/plain" id="site1">
+{{ base64 .sowa/web/site1.signed }}
+</script>
+<script type="text/plain" id="site2">
+{{ base64 .sowa/web/site2.signed }}
+</script>
+<script type="text/plain" id="shop">
+{{ base64 .sowa/web/shop.package }}
+</script>
+<script>
+{{ text web/machine.js }}
+</script>
+<script>
+{{ text web/page.js }}
+</script>
+</body>
+</html>

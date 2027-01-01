@@ -1,11 +1,14 @@
-// Urządzenia maszyny z vm.c. UART PL011, zegar PL031 i wyłączanie przez PSCI mają te same adresy co w maszynie `virt` z QEMU. Losowości, skrzynki i TIMER tam nie ma.
+// Urządzenia maszyny z vm.c. UART PL011, zegar PL031 i wyłączanie przez PSCI mają te same adresy co w maszynie `virt` z QEMU. Losowości, skrzynki, TIMER i CARD tam nie ma.
 #include "hw.h"
 #define UART 0x09000000UL
 #define RTC 0x09010000UL
 #define ENTROPY 0x09080000UL
 #define MAILBOX 0x090A0000UL
 #define TIMER 0x090B0000UL
+// Karta sieciowa: czy jest, rozmiar ramki, która przyszła, gdzie ją wpisać, skąd i ile bajtów wysłać. vm.c jej nie ma, a web/machine.js tak.
+#define CARD 0x090C0000UL
 u64 offset;
+static int has_net;
 
 void hw_put(u8 c) { while (in(UART + 0x18) & 0x20) {} out(UART, c); }
 int hw_key(void) { return in(UART + 0x18) & 0x10 ? -1 : (int)(in(UART) & 255); }
@@ -19,11 +22,17 @@ void hw_timer(u64 ticks) {
 void hw_idle(void) { __asm__ volatile("wfi"); }
 u32 hw_mail(void) { return in(MAILBOX); }
 int hw_take_mail(u8 *to) { out(MAILBOX + 8, (u32)(u64)to); return 1; }
-// Skrzynka jest na Macu, więc paczki nie giną. Sieci ta maszyna nie ma.
+// Skrzynka jest poza maszyną, więc paczki nie giną.
 int hw_save(const u8 *package, u32 n) { return 1; }
-void hw_poll(void) {}
+void hw_poll(void) {
+    u32 n;
+    while (has_net && (n = in(CARD + 4))) { out(CARD + 8, (u32)BUFFERS); net_frame((u8 *)BUFFERS, n); }
+}
 void hw_push(void) {}
-int hw_send(const u8 *frame, u32 n) { return 0; }
+int hw_send(const u8 *frame, u32 n) {
+    if (has_net) { out(CARD + 12, (u32)(u64)frame); out(CARD + 16, n); }
+    return has_net;
+}
 
 __attribute__((noreturn)) void hw_off(int code) {
     register u64 x0 __asm__("x0") = 0x84000008UL;
@@ -47,4 +56,7 @@ void hw_start(void) {
     // Program nie może wyłączyć przerwań (9), czyścić pamięci podręcznej (14, 15, 26) ani usypiać procesora (16).
     s &= ~((1UL << 9) | (1UL << 14) | (1UL << 15) | (1UL << 16) | (1UL << 26));
     __asm__ volatile("msr sctlr_el1, %0\nmsr cntkctl_el1, xzr\nisb" : : "r"(s) : "memory");
+    static const u8 mac[6] = { 2, 0, 0, 0, 0, 1 };
+    has_net = in(CARD) == 1;
+    if (has_net) net_start(mac, 1500, (void *)NET);
 }

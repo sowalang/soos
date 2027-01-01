@@ -8,6 +8,7 @@ użycie:
   ./soos image KATALOG PLIK.img    zrób system z programu w Sowie
   ./soos run PLIK.img              uruchom go na tym Macu
   ./soos deploy KATALOG ADRES      wyślij nową wersję na działający serwer
+  ./soos web PLIK.html             zrób stronę, na której soos działa w przeglądarce
 T
     exit 1
 }
@@ -30,6 +31,8 @@ tools() {
     if [ ! -x .sowa/boot/app ] || [ -n "$(find boot -type f -newer .sowa/boot/app | head -1)" ]; then echo "Buduję jądro…"; quiet sh boot/build.sh; fi
     fresh tools/pack tools/pack libraries
     fresh tools/sign tools/sign libraries
+}
+key() {
     if [ ! -f key/secret ]; then
         mkdir -p key; chmod 700 key
         tools/sign/.sowa/app_rs new key
@@ -56,7 +59,7 @@ case $1 in
 image)
     [ $# = 3 ] || usage
     app=$(path "$2"); to=$(path "$3")
-    tools
+    tools; key
     fresh . sowa.toml src impl libraries
     package "$app" new
     quiet tools/pack/.sowa/app_rs disk .sowa/boot/kernel_uefi .sowa/app_rs key/public $W/system.img $W/app.signed
@@ -78,12 +81,47 @@ run)
 deploy)
     [ $# = 3 ] || usage
     app=$(path "$2")
-    tools
+    tools; key
     package "$app"
     echo "Wysyłam…"
     answer=$(nc -w 20 "$3" 7070 < $W/app.signed) || stop "serwer $3 nie odpowiada"
     echo "$answer"
     case $answer in *Uruchamiam*) agreed ;; *) stop "nowa wersja nie działa, została poprzednia" ;; esac
+    ;;
+web)
+    [ $# = 2 ] || usage
+    to=$(path "$2")
+    CLANG=${CLANG:-/opt/homebrew/opt/llvm/bin/clang}
+    [ -x "$CLANG" ] || stop "clang z Xcode nie robi programów dla przeglądarki. Zainstaluj drugi: brew install llvm"
+    tools
+    fresh . sowa.toml src impl libraries
+    fresh tools/web tools/web
+    echo "Buduję stronę…"
+    V=.sowa/web
+    mkdir -p $V
+    quiet "$CLANG" --target=wasm32 -O2 -ffreestanding -mbulk-memory -msimd128 -mnontrapping-fptoint -Wall -Wextra -c web/machine.c -o $V/machine.wasm
+    quiet .sowa/boot/vm .sowa/boot/kernel .sowa/app_rs --memory $V/memory
+    # Druga wersja strony różni się napisem i kolorem.
+    rm -rf $V/site1 $V/site2 $V/shop $V/key
+    mkdir $V/site1 $V/shop $V/key
+    cp -R examples/site/sowa.toml examples/site/src examples/site/impl $V/site1
+    cp -R $V/site1 $V/site2
+    cp -R examples/shop/sowa.toml examples/shop/src examples/shop/impl $V/shop
+    sed -i '' 's/"Działa!"/"Nowa wersja działa!"/' $V/site2/impl/main.impl.sowa
+    sed -i '' 's/#f4f1ea/#cfe8d8/; s/background: #1d1a17/background: #12301f/' $V/site2/impl/public/style.css
+    for a in site1 site2 shop; do quiet env -C $V/$a "$SOWA" build; done
+    P=tools/pack/.sowa/app_rs
+    quiet $P $V/shop/.sowa/app_rs .sowa/boot/app $V/shop.package deploy shop 1
+    # Każda strona ma nowy klucz, który zaraz znika. Paczki podpisane prawdziwym kluczem ktoś mógłby wyjąć ze strony i wysłać na prawdziwy serwer.
+    quiet tools/sign/.sowa/app_rs new $V/key
+    for n in 1 2; do
+        quiet $P $V/site$n/.sowa/app_rs .sowa/boot/app $V/site$n.package deploy site $n +port:80
+        echo tak | tools/sign/.sowa/app_rs $V/key $V/site$n.package $V/site$n.signed > $W/log || { cat $W/log >&2; stop "nie udało się podpisać paczki na próbę"; }
+    done
+    quiet tools/web/.sowa/app_rs web/page.html $V/page.html
+    rm -rf $V/key
+    mv $V/page.html "$to"
+    echo "Gotowe: $2"
     ;;
 *) usage ;;
 esac

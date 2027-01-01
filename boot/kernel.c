@@ -114,15 +114,18 @@ static void load_app(App *a, const Image *m) {
 // Ostatni niedokończony wiersz soos, np. "soos> ", i to, co człowiek wpisuje. Wracają na ekran po wierszu programu.
 static u8 partial[128], line[4096];
 static u64 partial_len, line_at, line_end;
-static int server;
+static int server, covered;
+static void over_prompt(void) { if (!server) { put_text("\r\x1b[K"); covered = 1; } }
 static void app_line(App *a) {
-    if (!server) put_text("\r\x1b[K");
+    over_prompt();
     put_text(a->name); put_text(" | ");
     for (u32 i = 0; i < a->text_len; i++) hw_put(a->text[i]);
     put_text("\n");
     a->text_len = 0;
 }
 static void back_to_prompt(void) {
+    if (!covered) return;
+    covered = 0;
     for (u64 i = 0; i < partial_len; i++) hw_put(partial[i]);
     for (u64 i = 0; i < line_end; i++) hw_put(line[i]);
 }
@@ -137,7 +140,7 @@ static void app_char(App *a, u8 c) {
 }
 static void stop_app(App *a, const char *why, u64 number, int hex, int broken) {
     if (a->text_len) app_line(a);
-    if (!server) put_text("\r\x1b[K");
+    over_prompt();
     put_text("soos: "); put_text(a->name); put_text(why);
     if (hex) put_hex(number); else put_number(number);
     put_text("\n");
@@ -214,23 +217,19 @@ static int run_apps(void) {
         App *a = &apps[i];
         if (!a->running || asleep(a)) continue;
         any = 1;
-        u32 before = a->text_len;
         u64 f, state;
         __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
         hw_timer(f / 100);
         use_table((u64 *)a->base);
-        int shown = 0;
         while (a->running) {
             __asm__ volatile("isb\nmrs %0, cntv_ctl_el0" : "=r"(state));
             if (state & 4 || asleep(a)) break;
             if (enter_app(&a->c)) break;
             serve(a);
-            if (a->text_len < before || !a->running) shown = 1;
-            before = a->text_len;
         }
         hw_timer(0);
         use_table(table);
-        if (shown && !server) back_to_prompt();
+        back_to_prompt();
     }
     return any;
 }
@@ -310,8 +309,10 @@ static void answered(void) {
     sender = -1;
 }
 void net_address(u32 ip) {
+    over_prompt();
     put_text("soos: adres ");
     for (int i = 24; i >= 0; i -= 8) { put_number(ip >> i & 255); put_text(i ? "." : "\n"); }
+    back_to_prompt();
 }
 static void network(void) {
     static u64 tick;
