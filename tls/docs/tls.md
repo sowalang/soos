@@ -29,8 +29,6 @@ Odpowiedź to wiersz `STAN ILE_WYSŁAĆ ILE_DANYCH`, a po nim bajty do wysłania
 
 Certyfikat i nazwa serwera są sprawdzane zawsze, zanim stan zmieni się na 1. Nie da się tego wyłączyć.
 
-Nazwa bez kropki, która kończy się cyfrą, np. `db1`, jeszcze nie działa: sotls 0.0.1 bierze ją za adres IP i zawsze odrzuca certyfikat. Podaj pełną nazwę, np. `db1.webid.pl`, albo adres IPv4.
-
 ## Zaufane certyfikaty
 
 soos nie ma listy urzędów certyfikacji, więc program podaje własny plik: `ca = "certs/ca.pem"` w `sowa.toml`. To certyfikat urzędu, który podpisał certyfikat serwera, albo sam certyfikat serwera.

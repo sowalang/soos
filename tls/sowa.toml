@@ -12,5 +12,5 @@ random = { type = "Random", seed = 1 }
 
 [libraries]
 lms = { path = "../libraries/lms" }
-sotls = { git = "https://github.com/sowalang/sotls", version = "0.0.1", commit = "bcc7bfb5c98cf35ee41a29fed6a3918ed9b87e27", hash = "sha384-a5bd50c9680064259e2d3abdc89e407f9a38706056a942f0245bf15c153e932eae869646eee5b6268e01c48815dbedc2" }
+sotls = { git = "https://github.com/sowalang/sotls", version = "0.0.2", commit = "16b4a30e63e4b90e9cee755bac90520531dd8e2a", hash = "sha384-2bd6b9d7ccb661a9459111a72a0ef6dfc7be0d60a1ef3d4635e4e88079b48c4da6591898e0fabed5708014a3f583b277" }
 crypto = { git = "https://github.com/sowalang/crypto", version = "0.3.0", commit = "bbff87992bf02e373b93aadb33e45ef82d569015", hash = "sha384-d29388c1c8ef713f0e5cadf0185d93ba02d5c621f8e84c643a167cde768811d87dd0f99962f3720a43b2ab36810e386b" }
