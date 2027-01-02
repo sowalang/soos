@@ -50,3 +50,67 @@ test pack disk składa dysk z jądra, soos, klucza i paczek po kolei
   run_main(args: ["disk", "kernel", "soos", "bad", "out", "one"]).errors == "to nie jest klucz publiczny: bad\n"
   run_main(args: ["disk", "kernel", "soos", "key", "out", "brak"]).errors == "nie można przeczytać paczki brak\n"
   run_main(args: ["disk", "one", "soos", "key", "out", "one"]).errors == "jądro albo soos nie jest programem z boot/build.sh i sowa build\n"
+
+test pack files wypisuje tylko pliki, które obejmują prawa
+  for path in ["shop.db", "shop.db-wal", "data/a.csv", "data/b.txt", "data/.secret", "data/old/c.csv", ".env"]
+    files.write(path, "x") is FileSaved
+  run_main(args: ["files", "read:/data/*.csv", "read:/shop.db"]).output == "/data/a.csv\n/shop.db\n"
+  run_main(args: ["files", "read:/data/", "read:/data/a.csv"]).output == "/data/a.csv\n/data/b.txt\n/data/old/c.csv\n"
+  run_main(args: ["files", "read:/*/*/*.csv"]).output == "/data/old/c.csv\n"
+  run_main(args: ["files", "read:/"]).output == "/data/a.csv\n/data/b.txt\n/data/old/c.csv\n/shop.db\n"
+
+test pack files mówi, które prawo do niczego nie pasuje
+  files.write("data/a.csv", "x") is FileSaved
+  r = run_main(args: ["files", "read:/data/a.csv", "read:/data"])
+  r.code == 1
+  r.errors == "w projekcie nie ma żadnego pliku dla read:/data. Katalog zapisz z / na końcu, np. data/\n"
+
+test pack app pamięta zgodę na czytanie tak samo jak na port
+  files.write("sowa.toml", "[project]\nname = \"site\"\n\n[resources]\nweb = { type = \"Server\", listen = \"0.0.0.0:80\" }\ndb = { type = \"Db\", url = \"sqlite:shop.db\" }\n") is FileSaved
+  files.write_bytes("app", small()) is FileSaved
+  files.write("key/next", "0\n") is FileSaved
+  files.write("key/agreed/site", "80\n") is FileSaved
+  package = image(small(), small()) as Bytes
+  run_main(args: ["app", "sowa.toml", "app", "app", "key", "out"]).code == 0
+  files.read_bytes("out") == to_bytes("deploy site 1 port:80 +read:/shop.db\n") + package
+  files.read("out.agreed/site") == "80\nread:/shop.db\n"
+  files.write("key/agreed/site", "80\nread:/shop.db\n") is FileSaved
+  run_main(args: ["app", "sowa.toml", "app", "app", "key", "out"]).code == 0
+  files.read_bytes("out") == to_bytes("deploy site 1 port:80 read:/shop.db\n") + package
+
+test pack disk dokłada na koniec pliki z katalogu z danymi
+  key = to_hex(with_zeros(bytes([7]), 56))
+  files.write_bytes("kernel", small()) is FileSaved
+  files.write("key", key + "\n") is FileSaved
+  files.write("one", "raz") is FileSaved
+  files.write(".work/data/shop.db", "baza") is FileSaved
+  files.write(".work/data/old/a.csv", "1,2") is FileSaved
+  run_main(args: ["disk", "kernel", "kernel", "key", "out", "one", ".work/data/"]).code == 0
+  stored = [StoredFile(path: "/old/a.csv", content: to_bytes("1,2")), StoredFile(path: "/shop.db", content: to_bytes("baza"))]
+  files.read_bytes("out") == disk_with_data(System(kernel: small(), soos: small(), key: key, packages: [to_bytes("raz")]), stored)
+
+test pack files szuka od katalogu, od którego zaczyna się maska
+  for path in ["a/b/c/one.csv", "a/c/two.csv", "b/c/three.csv"]
+    files.write(path, "x") is FileSaved
+  run_main(args: ["files", "read:/a/b/c/*.csv"]).output == "/a/b/c/one.csv\n"
+  run_main(args: ["files", "read:/b/c/*.csv"]).output == "/b/c/three.csv\n"
+
+test pack files pilnuje długości ścieżki i liczby plików
+  // Ścieżka od / ma tu 239 bajtów, czyli ostatnią długość, która mieści się we wpisie z zerem na końcu.
+  longest = to_hex(with_zeros(bytes([]), 119))
+  files.write(longest, "x") is FileSaved
+  run_main(args: ["files", "read:/"]).output == "/" + longest + "\n"
+  files.write(longest + "0", "x") is FileSaved
+  run_main(args: ["files", "read:/"]).errors == "za długa albo dziwna nazwa pliku /" + longest + "0\n"
+  files.write("data/a\nb", "x") is FileSaved
+  run_main(args: ["files", "read:/data/"]).errors == "za długa albo dziwna nazwa pliku /data/a\nb\n"
+  write_many("many/", 4096, files) == 4096
+  run_main(args: ["files", "read:/many/"]).code == 0
+  files.write("many/last", "x") is FileSaved
+  run_main(args: ["files", "read:/many/"]).errors == "program może czytać najwyżej 4096 plików, a tu jest 4097\n"
+
+fn write_many(folder: String, count: Int, files: Files) -> Int
+  var done = 0
+  while done < count && files.write(folder + to_string(done), "x") is FileSaved
+    done = done + 1
+  return done

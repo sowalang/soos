@@ -35,7 +35,15 @@ fn read_deploy(app: AppName, words: List<String>, code: Bytes) -> Order | BadOrd
     if len(parts) == 2
       agreed = agreed + [right]
     i = i + 1
+  // Tyle masek na program pamięta jądro (boot/data.h).
+  if len(rights.filter(r => is_read(r))) > 8
+    return BadOrder
   return Deploy(package: Package(release: Release(app: app, version: version, rights: rights), agreed: agreed, code: code))
+
+fn is_read(right: Right) -> Bool
+  match right
+    Read => return true
+    _ => return false
 
 fn read_right(text: String) -> Right | BadOrder
   parts = split(text, ":")
@@ -50,6 +58,9 @@ fn read_right(text: String) -> Right | BadOrder
     "folder" =>
       path = rest as Path or return BadOrder
       return Folder(path: path)
+    "read" =>
+      path = rest as Mask or return BadOrder
+      return Read(path: path)
     "host" =>
       name = rest as HostName or return BadOrder
       return Host(name: name)
@@ -59,4 +70,14 @@ fn right_text(right: Right) -> String
   match right
     Port p => return "słucha na porcie " + to_string(p.number)
     Folder f => return "czyta i zapisuje w " + f.path
+    Read r => return read_text(r.path)
     Host h => return "łączy się z " + h.name
+
+fn read_text(path: Mask) -> String
+  if path == "/"
+    return "czyta cały dysk z danymi"
+  if matches(path, "/$")
+    return "czyta wszystko w " + path
+  if contains(path, "*")
+    return "czyta pliki " + path
+  return "czyta plik " + path

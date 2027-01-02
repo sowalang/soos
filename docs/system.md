@@ -14,9 +14,11 @@ Na serwerze nie działa żadne polecenie z klawiatury. Liczy się tylko paczka z
 
 Każdy program ma własną pamięć: swój kod, którego nie może zmienić (do 8 MB), 96 MB na dane i 6 MB na stos. Jądra, sprzętu i innych programów nie widzi. Gdy po nie sięgnie, jądro go zatrzymuje, a reszta działa dalej.
 
-Program może poprosić jądro tylko o kilka rzeczy: wypisz tekst, podaj czas, podaj losowe bajty, uśpij mnie, zakończ, a do tego przyjmij połączenie, czytaj z niego, pisz i zamknij. Słuchać może tylko na porcie, na który ma prawo. Sam z nikim się nie połączy, bo takiego wywołania nie ma. Co 10 ms jądro oddaje procesor następnemu, więc pętla bez końca nie blokuje innych programów. Naraz działają najwyżej cztery.
+Program może poprosić jądro tylko o kilka rzeczy: wypisz tekst, podaj czas, podaj losowe bajty, uśpij mnie, zakończ, a do tego przyjmij połączenie, czytaj z niego, pisz i zamknij oraz czytaj plik z dysku z danymi. Słuchać może tylko na porcie, na który ma prawo, a czytać tylko [pliki, na które ma prawo](updates.md#które-pliki-czyta-program). Sam z nikim się nie połączy, bo takiego wywołania nie ma. Co 10 ms jądro oddaje procesor następnemu, więc pętla bez końca nie blokuje innych programów. Naraz działają najwyżej cztery.
 
 Tekst programu ma na początku jego nazwę, np. `shop | `, a znaki sterujące terminalem zamieniają się w `?`. Program nie może więc udawać konsoli i wyłudzić zgody.
+
+Plików nie da się zmienić, bo jądro umie je tylko czytać. Bazę SQLite czyta sam program (`boot/sqlite.c`), więc zepsuta baza może zaszkodzić tylko jemu.
 
 Nowa wersja zajmuje miejsce starej od razu. Program, który padnie na serwerze, soos uruchamia po sekundzie jeszcze raz w tej samej wersji. Do poprzedniej sam nie wraca: trzeba `undo`. Wrócić można najwyżej o trzy wersje.
 

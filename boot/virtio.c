@@ -174,7 +174,7 @@ u32 hw_random(void) {
 // ---------- dysk ----------
 static Queue disk_queue;
 static int has_disk, can_flush, read_only;
-static u64 sectors, journal;
+static u64 sectors, journal, data, files;
 static u8 *request, *sector;
 static int disk(u32 what, u64 at, u8 *data, u32 n) {
     u32 size;
@@ -203,6 +203,15 @@ static void start_disk(Device *d) {
     if (!request) { request = give(4096); sector = request + 512; }
     // Maszyna może mieć też inne dyski. Soos pisze tylko po tym, z którego wystartowała.
     has_disk = disk(0, MARK, sector, 512) && same_image("SOOSDISK");
+    memcpy(&data, sector + 40, 8);
+    memcpy(&files, sector + 48, 8);
+    // Dane leżą między obrazem a dziennikiem.
+    if (!has_disk || data >= payload()->journal || payload()->journal > sectors) data = files = 0;
+}
+u32 hw_data_files(u64 *size) { *size = files ? payload()->journal - data : 0; return files < ~0u ? (u32)files : 0; }
+int hw_data(u64 at, u8 *to, u32 n) {
+    u64 size;
+    return hw_data_files(&size) && has_disk && at <= size && n / 512 <= size - at && transfer(0, data + at, to, n);
 }
 
 // Paczki, które już kiedyś przyszły: najpierw te z obrazu, potem dziennik na dysku za obrazem.

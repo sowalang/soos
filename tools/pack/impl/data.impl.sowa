@@ -1,0 +1,20 @@
+// To samo sprawdza jądro przy każdym odczycie (fits w boot/data.c).
+fn covers(mask: String, path: String) -> Bool
+  pattern = join(split(join(split(mask, "."), "[.]"), "*"), "[^/]*")
+  if matches(mask, "/$")
+    return matches(path, "^" + pattern + ".")
+  return matches(path, "^" + pattern + "$")
+
+// Wpis listy ma 256 bajtów: sektor, od którego zaczyna się treść, rozmiar i ścieżka zakończona zerem (boot/data.h).
+fn data_area(files: List<StoredFile>) -> Bytes
+  sorted = sort_by(files, f => f.path)
+  var place = (len(sorted) * 256 + 511) / 512
+  var table = bytes([])
+  for file in sorted
+    table = table + to_little(place, 8) + to_little(len(file.content), 8) + with_zeros(to_bytes(file.path), 240)
+    place = place + (len(file.content) + 511) / 512
+  var area = with_zeros(table, (len(table) + 511) / 512 * 512)
+  for file in sorted
+    area = area + file.content
+    area = with_zeros(area, (len(area) + 511) / 512 * 512)
+  return area

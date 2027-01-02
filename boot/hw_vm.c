@@ -24,6 +24,9 @@ u32 hw_mail(void) { return in(MAILBOX); }
 int hw_take_mail(u8 *to) { out(MAILBOX + 8, (u32)(u64)to); return 1; }
 // Skrzynka jest poza maszyną, więc paczki nie giną.
 int hw_save(const u8 *package, u32 n) { return 1; }
+// Ta maszyna nie ma dysku, więc nie ma na niej plików.
+u32 hw_data_files(u64 *sectors) { *sectors = 0; return 0; }
+int hw_data(u64 at, u8 *to, u32 n) { return 0; }
 void hw_poll(void) {
     u32 n;
     while (has_net && (n = in(CARD + 4))) { out(CARD + 8, (u32)BUFFERS); net_frame((u8 *)BUFFERS, n); }

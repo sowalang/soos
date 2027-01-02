@@ -1,11 +1,14 @@
-// soos daje programowi tylko to. Files, Db, Http i reszta potrzebują rzeczy, których jeszcze nie ma.
+// soos daje programowi tylko to. Http i reszta potrzebują rzeczy, których jeszcze nie ma.
 fn known(kind: String) -> Bool
-  return matches(kind, "^(Server|Clock|Random|Terminal)$")
+  return matches(kind, "^(Server|Clock|Random|Terminal|Files|Db|DbRead)$")
 
 fn read_project(toml: String) -> Project | Unfit
   var section = ""
   var name = ""
-  var ports = []
+  var rights = []
+  var reads = []
+  var whole_project = false
+  var chosen = []
   for raw in split(toml, "\n")
     line = trim(raw)
     if starts_with(line, "[")
@@ -21,10 +24,58 @@ fn read_project(toml: String) -> Project | Unfit
           return Unfit(why: "soos nie ma jeszcze zasobu " + kind)
         if kind == "Server"
           port = port_of(field(line, "listen")) as Int or return Unfit(why: "serwer ma mieć w sowa.toml listen = \"0.0.0.0:PORT\", np. \"0.0.0.0:80\", bo inaczej nie widać go z sieci")
-          ports = ports + [port]
+          rights = rights + ["port:" + to_string(port)]
+        if kind == "Files" && field(line, "static") == ""
+          dir = field(line, "dir")
+          if dir == "." || dir == "./"
+            whole_project = true
+          else
+            reads = reads + [try mask_of(join(split(dir + "/", "//"), "/"), dir)]
+        if matches(kind, "^Db")
+          url = field(line, "url")
+          if not starts_with(url, "sqlite:")
+            return Unfit(why: "soos umie na razie czytać tylko bazę z pliku, np. url = \"sqlite:shop.db\"")
+          reads = reads + [try mask_of(drop_prefix(url, "sqlite:"), url)]
+      if section == "soos"
+        chosen = try read_list(line)
   if not matches(name, "^[a-z][a-z0-9-]{0,30}$")
     return Unfit(why: "nazwa programu w sowa.toml ma mieć najwyżej 31 małych liter, cyfr i myślników")
-  return Project(name: name, ports: ports)
+  if len(reads) > 0 || whole_project
+    // Lista człowieka zastępuje to, co wynika z zasobów, więc może dać programowi mniej.
+    if len(chosen) > 0
+      reads = chosen
+    else if whole_project
+      return Unfit(why: "dir = \".\" to cały katalog projektu. Wpisz w sowa.toml, które pliki program może czytać, np.\n[soos]\nread = [\"data/*.csv\", \"shop.db\"]")
+    for mask in reads
+      if len(rights.filter(r => r == "read:" + mask)) == 0
+        rights = rights + ["read:" + mask]
+  if len(rights.filter(r => starts_with(r, "read:"))) > 8
+    return Unfit(why: "program może mieć najwyżej 8 praw do czytania, więc wpisz katalog zamiast wielu plików")
+  return Project(name: name, rights: rights)
+
+// Ścieżka w projekcie jako maska od /. Te same warunki ma typ Mask w src/updates.sowa.
+fn mask_of(path: String, written: String) -> String | Unfit
+  mask = "/" + path
+  if path == "" || len(mask) > 200 || not matches(mask, "^/[a-zA-Z0-9._/*-]*$") || contains(mask, "/.") || contains(mask, "//")
+    return Unfit(why: "soos nie przyjmie ścieżki \"" + written + "\". Ma być w katalogu projektu, bez ukrytych plików i .., a w nazwach tylko litery bez ogonków, cyfry, kropka, _ i -")
+  return mask
+
+// Wiersz read = ["data/*.csv", "shop.db"] z [soos]. Inny wpis to zwykle literówka, a program dostałby wtedy szersze prawo.
+fn read_list(line: String) -> List<String> | Unfit
+  parts = split(line, "\"")
+  var shape = ""
+  var masks = []
+  var i = 0
+  while i < len(parts)
+    if i % 2 == 0
+      shape = shape + join(split(at(parts, i), " "), "")
+    else
+      shape = shape + "x"
+      masks = masks + [try mask_of(at(parts, i), at(parts, i))]
+    i = i + 1
+  if not matches(shape, "^read=\\[x(,x)*,?\\](#.*)?$")
+    return Unfit(why: "w [soos] może być tylko jeden wiersz, np. read = [\"data/*.csv\", \"shop.db\"]")
+  return masks
 
 // Tekst w cudzysłowie po kluczu, np. field("{ type = \"Db\" }", "type") to Db. Bez takiego klucza pusty.
 fn field(line: String, key: String) -> String
@@ -47,11 +98,11 @@ fn port_of(listen: String) -> Int | NoPort
     return NoPort
   return port
 
-fn order(project: Project, version: Int, agreed: List<Int>) -> String
+fn order(project: Project, version: Int, agreed: List<String>) -> String
   var line = "deploy " + project.name + " " + to_string(version)
-  for port in project.ports
-    if len(agreed.filter(p => p == port)) > 0
-      line = line + " port:" + to_string(port)
+  for right in project.rights
+    if len(agreed.filter(r => r == right)) > 0
+      line = line + " " + right
     else
-      line = line + " +port:" + to_string(port)
+      line = line + " +" + right
   return line

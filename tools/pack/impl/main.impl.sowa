@@ -1,7 +1,13 @@
 fn main(terminal: Terminal, files: Files)
   args = terminal.args()
+  if len(args) > 1 && at(args, 0) == "files"
+    list_files(from(args, 1), terminal, files)
+  else
+    make(args, terminal, files)
+
+fn make(args: List<String>, terminal: Terminal, files: Files)
   if len(args) < 5
-    terminal.write_error("użycie: pack PROGRAM BIBLIOTEKA WYNIK deploy NAZWA WERSJA PRAWA\n        pack app SOWA.TOML PROGRAM BIBLIOTEKA KLUCZ WYNIK [new]\n        pack disk JĄDRO SOOS KLUCZ WYNIK PACZKA...\n")
+    terminal.write_error("użycie: pack PROGRAM BIBLIOTEKA WYNIK deploy NAZWA WERSJA PRAWA\n        pack app SOWA.TOML PROGRAM BIBLIOTEKA KLUCZ WYNIK [new]\n        pack files PRAWO...\n        pack disk JĄDRO SOOS KLUCZ WYNIK PACZKA... [KATALOG/]\n")
     terminal.exit(1)
   if at(args, 0) == "disk"
     make_disk(args, terminal, files)
@@ -39,8 +45,8 @@ fn pack(program: String, library: String, to: String, line: String, terminal: Te
     TooManyParts => fail("program ma za dużo kawałków", terminal)
     Bytes b => save(to, to_bytes(line + "\n") + b, terminal, files)
 
-// Numer wersji to numer podpisu, który ta paczka dostanie, plus 1, więc rośnie sam. W katalogu klucza agreed/NAZWA to porty,
-// które serwer już zna. Z new serwera jeszcze nie ma, więc wszystkie są nowe.
+// Numer wersji to numer podpisu, który ta paczka dostanie, plus 1, więc rośnie sam. W katalogu klucza agreed/NAZWA to prawa,
+// które serwer już zna: porty jako same liczby, reszta całym słowem. Z new serwera jeszcze nie ma, więc wszystkie są nowe.
 fn make_app(args: List<String>, terminal: Terminal, files: Files)
   toml = files.read(at(args, 1)) as String or ""
   match read_project(toml)
@@ -52,30 +58,79 @@ fn make_app(args: List<String>, terminal: Terminal, files: Files)
         fail("w katalogu " + folder + " nie ma klucza", terminal)
       var agreed = []
       if len(args) == 6
-        agreed = read_ports(files.read(folder + "/agreed/" + p.name) as String or "")
+        agreed = read_agreed(files.read(folder + "/agreed/" + p.name) as String or "")
       pack(at(args, 2), at(args, 3), at(args, 5), order(p, number + 1, agreed), terminal, files)
-      ports = join(p.ports.map(x => to_string(x)), "\n") + "\n"
-      save(at(args, 5) + ".agreed/" + p.name, to_bytes(ports), terminal, files)
+      rights = join(p.rights.map(r => drop_prefix(r, "port:")), "\n") + "\n"
+      save(at(args, 5) + ".agreed/" + p.name, to_bytes(rights), terminal, files)
 
-fn read_ports(text: String) -> List<Int>
-  var ports = []
+fn read_agreed(text: String) -> List<String>
+  var rights = []
   for line in split(text, "\n")
-    match parse_int(line)
-      Int x => ports = ports + [x]
-      _ => ports = ports
-  return ports
+    if matches(line, "^[0-9]+$")
+      rights = rights + ["port:" + line]
+    else
+      rights = rights + [line]
+  return rights
+
+// Wypisuje pliki z bieżącego katalogu, które obejmują podane prawa.
+fn list_files(rights: List<String>, terminal: Terminal, files: Files)
+  var paths = []
+  for right in rights
+    mask = drop_prefix(right, "read:")
+    fit = find(mask, files)
+    if len(fit) == 0
+      fail("w projekcie nie ma żadnego pliku dla " + right + ". Katalog zapisz z / na końcu, np. data/", terminal)
+    paths = paths + fit.filter(p => len(paths.filter(x => x == p)) == 0)
+  if len(paths) > 4096
+    fail("program może czytać najwyżej 4096 plików, a tu jest " + to_string(len(paths)), terminal)
+  for path in paths
+    if len(to_bytes(path)) > 239 || contains(path, "\n")
+      fail("za długa albo dziwna nazwa pliku " + path, terminal)
+  terminal.write(join(paths.map(p => p + "\n"), ""))
+
+fn find(mask: String, files: Files) -> List<String>
+  // Katalog, od którego zaczyna się maska, np. /data/ dla /data/*.csv.
+  folders = split(at(split(mask, "*"), 0), "/")
+  var start = ""
+  var i = 1
+  while i + 1 < len(folders)
+    start = start + "/" + at(folders, i)
+    i = i + 1
+  return walk(start, files).filter(p => covers(mask, p))
+
+fn load_folder(folder: String, terminal: Terminal, files: Files) -> List<StoredFile>
+  var stored = []
+  for path in walk(folder, files)
+    match files.read_bytes("." + path)
+      Bytes b => stored = stored + [StoredFile(path: drop_prefix(path, folder), content: b)]
+      FileError => fail("nie można przeczytać pliku " + path, terminal)
+  return stored
+
+// Ukryte pliki i robocze pliki SQLite nie trafiają na dysk.
+fn walk(folder: String, files: Files) -> List<String>
+  var found = []
+  for name in files.list("." + folder) as List<String> or []
+    if matches(name, "/$") && not starts_with(name, ".")
+      found = found + walk(folder + "/" + at(split(name, "/"), 0), files)
+    else if not starts_with(name, ".") && not matches(name, "-(wal|shm|journal)$")
+      found = found + [folder + "/" + name]
+  return found
 
 fn make_disk(args: List<String>, terminal: Terminal, files: Files)
   key = files.read(at(args, 3)) as String or ""
   if not matches(trim(key), "^[0-9a-f]{112}$")
     fail("to nie jest klucz publiczny: " + at(args, 3), terminal)
   var packages = []
+  var stored = []
   for path in from(args, 5)
-    package = load(path, files)
-    if len(package) == 0
-      fail("nie można przeczytać paczki " + path, terminal)
-    packages = packages + [package]
-  match disk(System(kernel: load(at(args, 1), files), soos: load(at(args, 2), files), key: trim(key), packages: packages))
+    if matches(path, "/$")
+      stored = stored + load_folder("/" + at(split(path + "/", "//"), 0), terminal, files)
+    else
+      package = load(path, files)
+      if len(package) == 0
+        fail("nie można przeczytać paczki " + path, terminal)
+      packages = packages + [package]
+  match disk_with_data(System(kernel: load(at(args, 1), files), soos: load(at(args, 2), files), key: trim(key), packages: packages), stored)
     StrangeProgram => fail("jądro albo soos nie jest programem z boot/build.sh i sowa build", terminal)
     TooBig => fail("soos i paczki nie mieszczą się razem w 8 MB", terminal)
     Bytes b => save(at(args, 4), b, terminal, files)

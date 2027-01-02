@@ -1,0 +1,24 @@
+desc Katalog sklepu: produkty z bazy i raporty z plików CSV.
+
+type Product
+  name: String
+  price: Int(value >= 0)
+  stock: Int(value >= 0)
+
+type Request
+  path: String
+  query: String
+
+type Choice
+  desc Nazwa raportu z adresu strony. Nie ma w niej /, więc nikt nie wyjdzie z katalogu reports.
+
+  name: String(matches(value, "^[a-z0-9-]+[.]csv$"))
+
+type Response = Ok(body: Html) | NotFound(body: Html) | Forbidden(body: Html)
+
+fn main(web: Server, db: Db, files: Files)
+  desc Odpowiada na zapytania z przeglądarki.
+
+fn handle(req: Request, db: DbRead, files: Files) -> Response
+  desc Strona główna to produkty i lista raportów, a /report?name=PLIK to jeden raport.
+  example handle(Request(path: "/nie-ma", query: ""), db, files) is NotFound

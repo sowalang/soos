@@ -1,0 +1,15 @@
+[project]
+name = "catalog"
+
+[resources]
+web = { type = "Server", listen = "0.0.0.0:80", static = "impl/public" }
+db = { type = "Db", url = "sqlite:shop.db" }
+files = { type = "Files", dir = "." }
+
+[resources.test]
+db = { type = "Db", url = "memory" }
+files = { type = "Files", dir = "memory" }
+
+# Tylko te pliki program przeczyta na soos. Nie ma wśród nich private/costs.csv.
+[soos]
+read = ["shop.db", "reports/*.csv"]

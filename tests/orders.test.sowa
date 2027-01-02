@@ -2,3 +2,22 @@ test Zła paczka to BadOrder
   for text in ["", "undo shop", "undo shop\nx", "undo Shop\n", "undo ../x\n", "deploy shop\n", "deploy shop 0\n", "deploy shop 1 port:0\n", "deploy shop 1 port:65536\n", "deploy shop 1 folder:data\n", "deploy shop 1 folder:/a/../b\n", "deploy shop 1 root\n", "deploy shop 1  port:80\n", "format c\n"]
     read_order(to_bytes(text)) == BadOrder
   read_order(bytes([255, 10])) == BadOrder
+
+test Prawo do czytania wskazuje plik, katalog albo maskę
+  order = read_order(to_bytes("deploy shop 1 read:/Shop.db read:/data/ +read:/data/*.csv read:/\nx")) as Deploy
+  order.package.agreed == [Read(path: "/data/*.csv")]
+  order.package.release.rights.map(r => right_text(r)) == ["czyta plik /Shop.db", "czyta wszystko w /data/", "czyta pliki /data/*.csv", "czyta cały dysk z danymi"]
+
+test Ukryte pliki, wyjście w górę i względna ścieżka nie są prawem do czytania
+  for path in ["", "data/", "/../x", "/data/../x", "/data/..", "/.env", "/data/.env", "//", "/data//x", "/a,b", "/a?", "/żółw"]
+    read_order(to_bytes("deploy shop 1 read:" + path + "\nx")) == BadOrder
+  ten = "abcdefghij"
+  fifty = ten + ten + ten + ten + ten
+  long = "/bcdefghij" + ten + ten + ten + ten + fifty + fifty + fifty
+  read_order(to_bytes("deploy shop 1 read:" + long + "\nx")) is Deploy
+  read_order(to_bytes("deploy shop 1 read:" + long + "a\nx")) == BadOrder
+
+test Praw do czytania może być najwyżej osiem
+  eight = "deploy shop 1 port:80 read:/a read:/b read:/c read:/d read:/e read:/f read:/g read:/h"
+  read_order(to_bytes(eight + "\nx")) is Deploy
+  read_order(to_bytes(eight + " +read:/i\nx")) == BadOrder

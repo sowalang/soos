@@ -3,8 +3,8 @@ fn with_resources(text: String) -> String
 
 test Strona, zegar i losowość są w porządku, a komentarze i zasoby do testów się nie liczą
   toml = with_resources("# strona\nweb   = { static = \"impl/public\", type=\"Server\" , listen = \"0.0.0.0:8080\" }\nclock = { type = \"Clock\" }\n\n[resources.test]\ndb = { type = \"Db\" }\n")
-  read_project(toml) == Project(name: "site", ports: [8080])
-  read_project("[project]\nname=\"a-1\"\n") == Project(name: "a-1", ports: [])
+  read_project(toml) == Project(name: "site", rights: ["port:8080"])
+  read_project("[project]\nname=\"a-1\"\n") == Project(name: "a-1", rights: [])
 
 test Serwer, którego nie byłoby widać z sieci, odpada
   for listen in ["127.0.0.1:80", "0.0.0.0:0", "0.0.0.0:65536", "0.0.0.0:7070", "0.0.0.0", "0.0.0.0:80x", ""]
@@ -13,7 +13,8 @@ test Serwer, którego nie byłoby widać z sieci, odpada
 
 test Nie da się przemycić zasobu w innym zapisie
   read_project(with_resources("") + "[resources.db]\ntype = \"Db\"\n") is Unfit
-  read_project(with_resources("files = { dir = \"type\", type = \"Files\" }")) == Unfit(why: "soos nie ma jeszcze zasobu Files")
+  read_project(with_resources("files = { dir = \"type\", type = \"ExecutableFiles\" }")) == Unfit(why: "soos nie ma jeszcze zasobu ExecutableFiles")
+  read_project(with_resources("files = { dir = \"type\", type = \"Files\" }")) == Project(name: "site", rights: ["read:/type/"])
   read_project(with_resources("x = 3")) is Unfit
 
 test Nazwa nie może dopisać nic do polecenia
@@ -21,6 +22,51 @@ test Nazwa nie może dopisać nic do polecenia
     read_project("[project]\nname = \"" + name + "\"\n") is Unfit
 
 test Ostatni port, sekcje obok zasobów i listen bez wartości
-  read_project(with_resources("web = { type = \"Server\", listen = \"0.0.0.0:65535\" }")) == Project(name: "site", ports: [65535])
-  read_project(with_resources("") + "[resources.test.db]\ntype = \"Db\"\n\n[limits]\nmemory_mb = 64\n") == Project(name: "site", ports: [])
+  read_project(with_resources("web = { type = \"Server\", listen = \"0.0.0.0:65535\" }")) == Project(name: "site", rights: ["port:65535"])
+  read_project(with_resources("") + "[resources.test.db]\ntype = \"Db\"\n\n[limits]\nmemory_mb = 64\n") == Project(name: "site", rights: [])
   read_project(with_resources("web = { type = \"Server\", listen =")) is Unfit
+
+fn with_files(soos: String) -> String
+  return with_resources("files = { type = \"Files\", dir = \".\" }\ndb = { type = \"Db\", url = \"sqlite:shop.db\" }\n\n[soos]\n" + soos + "\n")
+
+test Baza i katalog dają prawo tylko do siebie, a pliki wbudowane żadnego
+  toml = with_resources("files = { type = \"Files\", dir = \"data/old\" }\ndb = { type = \"Db\", url = \"sqlite:data/shop.db\" }\npages = { type = \"Files\", static = \"impl/pages\" }\n")
+  read_project(toml) == Project(name: "site", rights: ["read:/data/old/", "read:/data/shop.db"])
+  read_project(with_resources("files = { type = \"Files\", dir = \"data/\" }")) == Project(name: "site", rights: ["read:/data/"])
+
+test Lista z sekcji soos zastępuje szersze prawa
+  read_project(with_files("# dane\nread = [ \"data/*.csv\", \"shop.db\", \"shop.db\", ] # bez cen")) == Project(name: "site", rights: ["read:/data/*.csv", "read:/shop.db"])
+
+test Program, który nie czyta plików, nie dostaje do nich prawa
+  read_project("[project]\nname = \"site\"\n[soos]\nread = [\"data/\"]\n") == Project(name: "site", rights: [])
+
+test Cały projekt tylko wtedy, gdy człowiek wypisze pliki
+  unfit = read_project(with_files("")) as Unfit
+  contains(unfit.why, "read = [\"data/*.csv\", \"shop.db\"]") == true
+
+test Literówka w sekcji soos nie daje szerszego prawa
+  for line in ["reads = [\"data/\"]", "read = \"data/\"", "read = [\"data/\" \"x\"]", "read = [", "read = []", "read = [data]", "write = [\"data/\"]"]
+    read_project(with_files(line)) is Unfit
+
+test Ścieżka poza projekt, ukryty plik i nazwa, której nie da się zapisać w poleceniu, odpadają
+  for path in ["../x", "data/../../x", "/etc/passwd/../x", ".env", "data/.env", "a b", "żółw", "a+b", "a,b", "a:b", ""]
+    read_project(with_files("read = [\"" + path + "\"]")) is Unfit
+    read_project(with_resources("files = { type = \"Files\", dir = \"" + path + "\" }")) is Unfit
+    read_project(with_resources("db = { type = \"Db\", url = \"sqlite:" + path + "\" }")) is Unfit
+  read_project(with_resources("files = { type = \"Files\", dir = \"/Users/ja/dane\" }")) is Unfit
+
+test Baza spoza pliku odpada
+  for url in ["postgres://localhost/shop", "memory", "sqlite::memory:", ""]
+    read_project(with_resources("db = { type = \"Db\", url = \"" + url + "\" }")) is Unfit
+
+test Praw do czytania jest najwyżej osiem
+  read_project(with_files("read = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\"]")) is Project
+  read_project(with_files("read = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\", \"i\"]")) is Unfit
+
+test Lista z jednym plikiem też zastępuje prawo do katalogu
+  read_project(with_files("read = [\"data/a.csv\"]")) == Project(name: "site", rights: ["read:/data/a.csv"])
+
+test Maska ma najwyżej 200 znaków razem z początkowym ukośnikiem
+  longest = to_hex(with_zeros(bytes([]), 99)) + "a"
+  read_project(with_files("read = [\"" + longest + "\"]")) == Project(name: "site", rights: ["read:/" + longest])
+  read_project(with_files("read = [\"" + longest + "a\"]")) is Unfit

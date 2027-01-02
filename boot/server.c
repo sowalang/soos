@@ -1,5 +1,5 @@
 // Wątki, gniazda i kqueue dla programu, który ma Server. Jest tylko w programach, a nie w jądrze, więc błąd tutaj psuje najwyżej ten jeden program.
-#include "library.h"
+#include "files.h"
 #define CONNS 256
 
 extern u64 call(u64 what, u64 a, u64 b, u64 c, u64 d, u64 *second);
@@ -66,7 +66,7 @@ i64 dispatch_semaphore_wait(i64 *s, u64 until) { if (*s > 0) { --*s; return 0; }
 void dispatch_release(void *s) {}
 
 // ---------- gniazda ----------
-// Numery plików: 3 to kqueue, od 4 do 11 nasłuchy, od 16 połączenia.
+// Numery plików: 3 to kqueue, od 4 do 11 nasłuchy, od 16 połączenia, a od FIRST_FILE pliki.
 #define FIRST_LISTENER 4
 #define FIRST_CONN 16
 typedef struct { u8 used, listening, want; u32 port; int next; u32 ip; } Socket;   // next: połączenie, które jądro już oddało, a program jeszcze nie
@@ -121,6 +121,7 @@ int setsockopt(int fd, int level, int name, const void *v, u32 n) { return 0; }
 int ioctl(int fd, u64 what, ...) { return 0; }
 int shutdown(int fd, int how) { int c = conn_of(fd); if (c < 0) return (int)fail(9); if (how) call(9, (u64)c, 0, 0, 0, 0); return 0; }
 int close(int fd) {
+    if (fd >= FIRST_FILE) return file_close(fd);
     int c = conn_of(fd);
     if (c >= 0) { call(9, (u64)c, 1, 0, 0, 0); open_conn[c] = 0; want[c] = 0; }
     else if (socket_of(fd)) socket_of(fd)->used = 0;
@@ -152,7 +153,7 @@ i64 send(int fd, const u8 *b, u64 n, int flags) {
     }
     return (i64)done;
 }
-i64 read(int fd, void *b, u64 n) { return fd >= FIRST_CONN ? recv(fd, b, n, 0) : fd == 0 ? 0 : fail(9); }
+i64 read(int fd, void *b, u64 n) { return fd >= FIRST_FILE ? file_read(fd, b, n) : fd >= FIRST_CONN ? recv(fd, b, n, 0) : fd == 0 ? 0 : fail(9); }
 i64 write(int fd, const void *b, u64 n) {
     if (fd >= FIRST_CONN) return send(fd, b, n, 0);
     if (fd != 1 && fd != 2) return fail(9);
@@ -170,7 +171,7 @@ i64 writev(int fd, const struct { const u8 *b; u64 n; } *v, int count) {
     }
     return done;
 }
-int fcntl(int fd, int what, ...) { return fd >= 0 && fd < FIRST_CONN + CONNS && what && what != 67 ? 0 : (int)fail(9); }
+int fcntl(int fd, int what, ...) { return fd >= 0 && fd < FIRST_FILE + FILES_OPEN && what && what != 67 ? 0 : (int)fail(9); }
 
 // ---------- kqueue ----------
 typedef struct { u64 fd; short filter; unsigned short flags; u32 more; i64 data; void *tag; } Event;
@@ -213,23 +214,14 @@ __attribute__((noreturn)) void abort(void) { give_up("program się poddał\n"); 
 int getaddrinfo(const char *host, const char *port, const void *hint, void **out) { return 8; }
 void freeaddrinfo(void *a) {}
 const char *gai_strerror(int e) { return "nie ma DNS"; }
-int stat(const char *p, void *s) { return (int)fail(2); }
-int fstat(int fd, void *s) { return (int)fail(9); }
-int fstatat(int fd, const char *p, void *s, int f) { return (int)fail(2); }
-void *opendir(const char *p) { fail(2); return 0; }
-void *readdir(void *d) { return 0; }
-int closedir(void *d) { return 0; }
-int dirfd(void *d) { return (int)fail(9); }
-char *getcwd(char *b, u64 n) { fail(2); return 0; }
-void *dlopen(const char *p, int f) { return 0; }
-int dup(int fd) { return (int)fail(24); }
+int getpid(void) { return 1; }
 int pause(void) { sys_sleep(1000000000UL); return -1; }
 int mincore(void *a, u64 n, char *v) { return (int)fail(78); }
 int munmap(void *a, u64 n) { return 0; }
 int getrlimit(int what, u64 *l) { l[0] = l[1] = CONNS; return 0; }
 int setrlimit(int what, const u64 *l) { return 0; }
 int strerror_r(int e, char *b, u64 n) {
-    const char *s = e == 13 ? "nie ma zgody na ten port albo jest zajęty" : e == 2 ? "nie ma plików" : e == 12 ? "brak pamięci" : "błąd systemu";
+    const char *s = e == 13 ? "nie ma zgody na ten port albo jest zajęty" : e == 1 ? "nie ma zgody na czytanie tego miejsca na dysku" : e == 30 ? "soos umie na razie tylko czytać pliki" : e == 5 ? "dysk nie odpowiada" : e == 2 ? "nie ma takiego pliku" : e == 12 ? "brak pamięci" : "błąd systemu";
     u64 k = strlen(s);
     if (!n) return 34;
     if (k >= n) k = n - 1;

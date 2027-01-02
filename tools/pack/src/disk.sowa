@@ -16,6 +16,11 @@ fn disk(system: System) -> Bytes | StrangeProgram | TooBig
   why disk.md#układ
   example disk(System(kernel: to_bytes(""), soos: to_bytes(""), key: "", packages: [])) == StrangeProgram
 
+fn disk_with_data(system: System, files: List<StoredFile>) -> Bytes | StrangeProgram | TooBig
+  desc Taki sam dysk, a za nim pliki, które programy mogą czytać.
+  why disk.md#dane
+  example disk_with_data(System(kernel: to_bytes(""), soos: to_bytes(""), key: "", packages: []), []) == StrangeProgram
+
 fn crc32(data: Bytes) -> Int
   desc Suma kontrolna, której wymaga tablica partycji GPT.
   example crc32(to_bytes("123456789")) == 3421780262
