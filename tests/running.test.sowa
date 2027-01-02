@@ -35,3 +35,8 @@ test Kilka razy undo cofa po jednej wersji, aż do pierwszej
   b = run_line(a.system, "undo shop")
   b.output == "Wracam do shop 1.\n"
   run_line(b.system, "undo shop").output == "To pierwsza wersja, nie ma do czego wrócić.\n"
+
+test Jądro dostaje też listę plików, które wolno programowi czytać
+  package = to_hex(to_bytes("deploy notes 1 port:80 read:/notes.db folder:/notes read:/data/*.csv\nprogram"))
+  r = run_main(input: "package " + package + "\napprove notes\n")
+  r.errors == "start notes port:80 read:/notes.db read:/data/*.csv 70726f6772616d\n"

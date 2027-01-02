@@ -1,0 +1,10 @@
+desc Wpisuje do shop.db produkty na próbę.
+
+type Product
+  name: String
+  price: Int(value >= 0)
+  stock: Int(value >= 0)
+
+fn main(db: Db, terminal: Terminal)
+  desc Produkt o tym samym kluczu zastępuje poprzedni.
+  example run_main().output == "Zapisane produkty: 4\n"

@@ -16,7 +16,22 @@ deploy shop 2 port:443 +folder:/data
 undo shop
 ```
 
-`deploy` instaluje wersję z podanymi prawami, a `undo` wraca do poprzedniej i nie ma programu. Prawa są trzy: `port:443` (program słucha na porcie), `folder:/data` (czyta i zapisuje w katalogu) i `host:bank.pl` (łączy się z serwerem).
+`deploy` instaluje wersję z podanymi prawami, a `undo` wraca do poprzedniej i nie ma programu. Prawa są cztery: `port:443` (program słucha na porcie), `read:/data/*.csv` (czyta pliki), `folder:/data` (czyta i zapisuje w katalogu) i `host:bank.pl` (łączy się z serwerem).
+
+## Które pliki czyta program
+
+Prawo `read:` wskazuje pliki na dysku z danymi, także bazę SQLite, bo to jeden plik:
+
+| Prawo | Co program czyta |
+|---|---|
+| `read:/shop.db` | jeden plik |
+| `read:/data/` | wszystko w katalogu, także w podkatalogach |
+| `read:/data/*.csv` | pliki pasujące do maski |
+| `read:/` | cały dysk z danymi |
+
+Gwiazdka to dowolne znaki poza `/`, więc `/data/*.csv` nie sięga do podkatalogów. Ścieżka zaczyna się od `/`, a nazwa w niej nie może zaczynać się od kropki, więc nie da się wyjść w górę przez `..`. Program może mieć najwyżej osiem praw `read:`.
+
+Inne pliki są dla programu tak samo zamknięte jak cudza pamięć: jądro sprawdza prawo przy każdym odczycie.
 
 ## Podpis
 

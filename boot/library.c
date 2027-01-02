@@ -1,7 +1,7 @@
 // Funkcje, których program w Sowie oczekuje od systemu. Mają je dwa miejsca: jądro (dla soos) i każdy program z osobna.
 // To, co wymaga sprzętu albo jądra, jest w kernel.c i app.c pod nazwami sys_.
 #include "library.h"
-#define WEAK __attribute__((weak))   // programy mają w server.c pełniejszą wersję
+#define WEAK __attribute__((weak))   // programy mają w innym pliku pełniejszą wersję
 
 // ---------- pamięć ----------
 void *memcpy(void *d, const void *s, u64 n) { u8 *a = d; const u8 *b = s; while (n >= 8) { *(u64 *)a = *(const u64 *)b; a += 8; b += 8; n -= 8; } while (n--) *a++ = *b++; return d; }
@@ -88,9 +88,9 @@ WEAK i64 write(int fd, const void *b, u64 n) { if (fd != 1 && fd != 2) { err = 9
 int isatty(int fd) { return fd >= 0 && fd <= 2; }
 WEAK int fcntl(int fd, int cmd, ...) { if (fd >= 0 && fd <= 2) return 0; err = 9; return -1; }
 // Plików jeszcze nie ma, więc otwarcie zawsze się nie udaje.
-int open(const char *p, int f, ...) { err = 2; return -1; }
-i64 lseek(int fd, i64 o, int w) { err = 29; return -1; }
-i64 pread(int fd, void *b, u64 n, i64 o) { err = 9; return -1; }
+WEAK int open(const char *p, int f, ...) { err = 2; return -1; }
+WEAK i64 lseek(int fd, i64 o, int w) { err = 29; return -1; }
+WEAK i64 pread(int fd, void *b, u64 n, i64 o) { err = 9; return -1; }
 int poll(void *f, u32 n, int t) { return 0; }
 __attribute__((noreturn)) void _exit(int c) { sys_exit(c); }
 __attribute__((noreturn)) void exit(int c) { sys_exit(c); }
@@ -130,7 +130,7 @@ int signal(int s, void *h) { return 0; }
 int sigaction(int s, const void *a, void *o) { return 0; }
 int sigaltstack(const void *a, void *o) { return 0; }
 char *strerror(int e) { return "blad systemu"; }
-void *dlsym(void *h, const char *n) { return 0; }
+WEAK void *dlsym(void *h, const char *n) { return 0; }
 i64 sysconf(int n) { return n == 29 ? 16384 : 1; }
 int getentropy(void *b, u64 n) {
     u8 *a = b;

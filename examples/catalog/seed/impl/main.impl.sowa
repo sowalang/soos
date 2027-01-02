@@ -1,0 +1,5 @@
+fn main(db: Db, terminal: Terminal)
+  products = [Product(name: "Kubek", price: 35, stock: 14), Product(name: "Notes", price: 19, stock: 40), Product(name: "Plakat", price: 49, stock: 3), Product(name: "Koszulka", price: 89, stock: 0)]
+  for product in products
+    db.save("products", key: product.name, value: product)
+  terminal.write("Zapisane produkty: " + to_string(len(products)) + "\n")

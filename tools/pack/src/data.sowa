@@ -1,0 +1,19 @@
+desc Pliki z danymi, które program może czytać na soos.
+why data.md#dane-na-dysku
+
+type StoredFile
+  desc Plik z danymi. Ścieżka zaczyna się od /, czyli od katalogu projektu.
+
+  path: String
+  content: Bytes
+
+fn covers(mask: String, path: String) -> Bool
+  desc Czy prawo read: z tą maską obejmuje ten plik.
+  example covers("/data/*.csv", "/data/a.csv") == true
+  example covers("/data/*.csv", "/data/old/a.csv") == false
+  example covers("/data/", "/data/old/a.csv") == true
+
+fn data_area(files: List<StoredFile>) -> Bytes
+  desc Część dysku z danymi: lista plików, a za nią treść każdego od nowego sektora.
+  why disk.md#dane
+  example data_area([]) == bytes([])

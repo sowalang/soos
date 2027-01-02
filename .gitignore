@@ -8,3 +8,5 @@ server-inbox/
 *.img
 *.img.*
 /*.html
+*.db-wal
+*.db-shm

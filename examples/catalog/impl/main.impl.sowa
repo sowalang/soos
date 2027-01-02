@@ -1,0 +1,70 @@
+fn main(web: Server, db: Db, files: Files)
+  web.serve(req => handle(req, db, files))
+
+fn handle(req: Request, db: DbRead, files: Files) -> Response
+  match req.path
+    "/" => return Ok(body: layout("Sklep", home(db.all<Product>("products"), reports(files))))
+    "/report" =>
+      choice = req.query as Choice or return missing()
+      return report("reports/" + choice.name, choice.name, files)
+    // Kod prosi tu o plik, na który człowiek się nie zgodził. Na soos dostanie odmowę.
+    "/costs" => return report("private/costs.csv", "Koszty", files)
+    _ => return missing()
+
+fn reports(files: Files) -> List<String>
+  names = files.list("reports") as List<String> or []
+  return names.filter(n => matches(n, "[.]csv$"))
+
+fn report(path: String, title: String, files: Files) -> Response
+  match files.lines(path)
+    List lines => return Ok(body: layout(title, table(lines)))
+    NoFile => return missing()
+    FileRefused => return Forbidden(body: layout("Nie wolno", refused(path)))
+
+fn refused(path: String) -> Html
+  return html"
+    <p>Ten program nie ma prawa do pliku {path}.</p>
+    {back()}
+    "
+
+fn missing() -> Response
+  return NotFound(body: layout("Nie ma takiej strony", back()))
+
+fn back() -> Html
+  return html"
+    <p><a href="/">Wróć do sklepu</a></p>
+    "
+
+fn home(products: List<Product>, names: List<String>) -> Html
+  return html"
+    <table>
+    <tr><th>Produkt<th>Cena<th>Sztuk</tr>
+    {products.map(p => html"<tr><td>{p.name}<td>{p.price} zł<td>{p.stock}</tr>")}
+    </table>
+    <h2>Raporty</h2>
+    <ul>{names.map(n => report_link(n))}</ul>
+    <p><a href="/costs">Koszty</a>: tego pliku program nie może czytać.</p>
+    "
+
+fn report_link(name: String) -> Html
+  return html"
+    <li><a href="/report?name={name}">{name}</a>
+    "
+
+fn table(lines: List<String>) -> Html
+  rows = lines.map(line => split(line, ","))
+  return html"
+    <table>{rows.map(row => html"<tr>{row.map(cell => html"<td>{cell}")}</tr>")}</table>
+    {back()}
+    "
+
+fn layout(title: String, content: Html) -> Html
+  return html"
+    <!doctype html>
+    <html lang="pl">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>{title}</title>
+    <link rel="stylesheet" href="/style.css">
+    <main><h1>{title}</h1>{content}</main>
+    "

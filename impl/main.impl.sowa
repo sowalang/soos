@@ -13,8 +13,8 @@ fn main(terminal: Terminal)
     terminal.write(step.output)
     match step.change
       NoChange => terminal.write("")
-      // Wyjście błędów czyta jądro: wiersz "start" uruchamia program w miejsce poprzedniej wersji i podaje porty, na których wolno mu słuchać.
-      Start s => terminal.write_error("start " + s.package.release.app + " " + port_words(s.package.release.rights) + to_hex(s.package.code) + "\n")
+      // Wyjście błędów czyta jądro: wiersz "start" uruchamia program w miejsce poprzedniej wersji i podaje porty, na których wolno mu słuchać, oraz pliki, które wolno mu czytać.
+      Start s => terminal.write_error("start " + s.package.release.app + " " + kernel_rights(s.package.release.rights) + to_hex(s.package.code) + "\n")
     terminal.write(prompt(profile))
 
 fn read_profile(args: List<String>) -> Profile | BadArguments
@@ -37,11 +37,12 @@ fn prompt(profile: Profile) -> String
     Home => return "soos> "
     OnServer => return ""
 
-fn port_words(rights: List<Right>) -> String
+fn kernel_rights(rights: List<Right>) -> String
   var words = ""
   for right in rights
     match right
       Port p => words = words + "port:" + to_string(p.number) + " "
+      Read r => words = words + "read:" + r.path + " "
       _ => words = words
   return words
 

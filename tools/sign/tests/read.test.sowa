@@ -1,0 +1,3 @@
+test Prawo do czytania z maską i wielkimi literami da się podpisać
+  order = "deploy shop 1 port:80 +read:/Data/*.csv"
+  summary(to_bytes(order + "\nx")) == Summary(order: order, new_rights: ["read:/Data/*.csv"])

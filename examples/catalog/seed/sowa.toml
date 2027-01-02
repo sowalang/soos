@@ -1,0 +1,8 @@
+[project]
+name = "seed"
+
+[resources]
+db = { type = "Db", url = "sqlite:../shop.db" }
+
+[resources.test]
+db = { type = "Db", url = "memory" }

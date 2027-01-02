@@ -4,7 +4,7 @@
 // Te same adresy ustawia start_app w kernel.c.
 u64 heap = 0x120000000UL, heap_start = 0x120000000UL, heap_end = 0x126000000UL, stack_end = 0x130600000UL, stack_size = 0x600000UL;
 
-// 0 koniec, 1 tekst, 2 czas, 3 losowość, 4 sen, 5 nasłuch, 6 przyjęcie połączenia, 7 odczyt, 8 zapis, 9 zamknięcie, 10 stan połączeń, 11 czekanie na sieć.
+// 0 koniec, 1 tekst, 2 czas, 3 losowość, 4 sen, 5 nasłuch, 6 przyjęcie połączenia, 7 odczyt, 8 zapis, 9 zamknięcie, 10 stan połączeń, 11 czekanie na sieć, 12 następny plik, 13 odczyt z pliku, 14 prawo do ścieżki.
 u64 call(u64 what, u64 a, u64 b, u64 c, u64 d, u64 *second) {
     register u64 x0 __asm__("x0") = a;
     register u64 x1 __asm__("x1") = b;

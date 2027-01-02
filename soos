@@ -40,7 +40,28 @@ key() {
         echo "Klucz jest w $root/key. Zrób kopię: bez niego nie wyślesz na serwer nowej wersji."
     fi
 }
-# package KATALOG [new]: buduje program i robi z niego podpisaną paczkę $W/app.signed.
+# data KATALOG: kopiuje do $W/data pliki, do których program dostaje prawo.
+data() {
+    rm -rf $W/data
+    rights=$(sed -n '/^read:/p' $W/app.package.agreed/*)
+    [ -n "$rights" ] || return 0
+    (set -f; cd "$1" && "$root/tools/pack/.sowa/app_rs" files $rights) > $W/files 2> $W/log || stop "$(cat $W/log)"
+    while read -r file; do
+        [ ! -L "$1$file" ] || stop "$file to dowiązanie, a na dysk trafiają tylko zwykłe pliki"
+        mkdir -p "$W/data$(dirname "$file")"
+        # Ostatnie zmiany w bazie bywają w osobnym pliku -wal, więc całość przepisuje SQLite.
+        if [ "$(head -c 15 "$1$file" | LC_ALL=C tr -d '\0')" = "SQLite format 3" ]; then
+            copy=$(echo "$W/data$file" | sed "s/'/''/g")
+            /usr/bin/sqlite3 "$1$file" "VACUUM INTO '$copy'" < /dev/null 2> $W/log || stop "nie udało się skopiować bazy $file: $(cat $W/log)"
+        else
+            cp "$1$file" "$W/data$file"
+        fi
+    done < $W/files
+    echo "Na dysk trafią pliki ($(wc -l < $W/files | tr -d ' ')):"
+    head -10 $W/files | sed 's/^/  /'
+    [ "$(wc -l < $W/files)" -le 10 ] || echo "  …"
+}
+# package KATALOG [new]: buduje program i robi z niego podpisaną paczkę $W/app.signed. Z new szykuje też pliki na dysk.
 package() {
     [ -f "$1/sowa.toml" ] || stop "w $1 nie ma sowa.toml"
     echo "Buduję program…"
@@ -48,9 +69,10 @@ package() {
     rm -rf $W/app.package.agreed $W/app.signed
     cp "$1/sowa.toml" $W/app.toml; cp "$1/.sowa/app_rs" $W/app
     quiet tools/pack/.sowa/app_rs app $W/app.toml $W/app .sowa/boot/app key $W/app.package $2
+    [ -z "$2" ] || data "$1"
     tools/sign/.sowa/app_rs key $W/app.package $W/app.signed
 }
-# Porty, na które człowiek się zgodził i które serwer już zna.
+# Prawa, na które człowiek się zgodził i które serwer już zna.
 agreed() { mkdir -p key/agreed; cp $W/app.package.agreed/* key/agreed/; }
 
 cd "$root"
@@ -62,7 +84,8 @@ image)
     tools; key
     fresh . sowa.toml src impl libraries
     package "$app" new
-    quiet tools/pack/.sowa/app_rs disk .sowa/boot/kernel_uefi .sowa/app_rs key/public $W/system.img $W/app.signed
+    quiet tools/pack/.sowa/app_rs disk .sowa/boot/kernel_uefi .sowa/app_rs key/public $W/system.img $W/app.signed $([ ! -d $W/data ] || echo $W/data/)
+    rm -rf $W/data
     mv $W/system.img "$to"
     agreed
     echo "Gotowe: $3"
@@ -74,7 +97,7 @@ run)
     [ -f "$image" ] || stop "nie ma pliku $2"
     [ -x .sowa/boot/machine ] || quiet sh boot/build.sh
     # Obraz zostaje czysty, a wgrane wersje trafiają na dysk obok niego. Nowszy obraz zaczyna nowy dysk.
-    if [ ! -f "$image.disk" ] || [ "$image" -nt "$image.disk" ]; then cp "$image" "$image.disk"; truncate -s 256m "$image.disk"; fi
+    if [ ! -f "$image.disk" ] || [ "$image" -nt "$image.disk" ]; then cp "$image" "$image.disk"; truncate -s +256m "$image.disk"; fi
     echo "Ctrl+C wyłącza maszynę."
     exec .sowa/boot/machine "$image.disk"
     ;;
@@ -87,6 +110,7 @@ deploy)
     answer=$(nc -w 20 "$3" 7070 < $W/app.signed) || stop "serwer $3 nie odpowiada"
     echo "$answer"
     case $answer in *Uruchamiam*) agreed ;; *) stop "nowa wersja nie działa, została poprzednia" ;; esac
+    if grep -q '^read:' $W/app.package.agreed/*; then echo "Pliki i baza na serwerze są dalej te z obrazu. Nowe wgrasz tylko z nowym obrazem."; fi
     ;;
 web)
     [ $# = 2 ] || usage

@@ -37,7 +37,29 @@ Zamiast `examples/site` podaj katalog swojego projektu w Sowie. W `sowa.toml` se
 web = { type = "Server", listen = "0.0.0.0:80", static = "impl/public" }
 ```
 
-Program może używać serwera, zegara, losowości i terminala. Bazy, plików i połączeń wychodzących [jeszcze nie ma](tools/pack/docs/project.md#co-się-nie-nada).
+Program może używać serwera, zegara, losowości i terminala oraz czytać pliki i bazę SQLite. Zapisu i połączeń wychodzących [jeszcze nie ma](tools/pack/docs/project.md#co-się-nie-nada).
+
+### Baza i pliki do czytania
+
+Program czyta tylko to, na co się zgodzisz: konkretny plik, katalog albo maskę. Wpisujesz je w `sowa.toml`:
+
+```toml
+[resources]
+db = { type = "Db", url = "sqlite:shop.db" }
+files = { type = "Files", dir = "." }
+
+[soos]
+read = ["shop.db", "reports/*.csv"]
+```
+
+`./soos image` pokazuje te prawa przed podpisaniem i dokłada pliki do obrazu. Innych plików program nie przeczyta, nawet gdy ktoś się do niego włamie, bo pilnuje tego jądro. Nowe dane trafiają na serwer tylko z nowym obrazem, a `./soos deploy` zmienia sam program. Resztę opisują [dane na dysku](tools/pack/docs/data.md).
+
+Gotowy przykład to sklep z bazą i raportami:
+
+```sh
+./soos image examples/catalog catalog.img
+./soos run catalog.img
+```
 
 ## Na prawdziwym serwerze
 
@@ -76,21 +98,22 @@ Wpisz `help`. Paczki bez podpisu (`tools/pack`) wkładasz do `inbox`, a zgodę d
 - `src/` i `impl/`: zasady systemu w Sowie ([system](docs/system.md), [aktualizacje](docs/updates.md)).
 - `libraries/lms`: podpisy w Sowie, według RFC 8554.
 - `soos`: skrypt, który uruchamia to, co niżej.
-- `tools/pack`: robi z programu paczkę, a z paczki obraz dysku ([program](tools/pack/docs/project.md), [obraz](tools/pack/docs/disk.md)).
+- `tools/pack`: robi z programu paczkę, a z paczki obraz dysku ([program](tools/pack/docs/project.md), [dane](tools/pack/docs/data.md), [obraz](tools/pack/docs/disk.md)).
 - `tools/sign`: klucz i podpisy.
 - `tools/web`: składa [stronę z soos](tools/web/docs/page.md) w jeden plik.
 - `web/`: procesor w C, który działa w przeglądarce, oraz maszyna i strona w JavaScripcie. `sh web/test.sh soos.html` porównuje procesor z procesorem Maca i sprawdza gotową stronę w Node.
 - `examples/site`: przykładowa strona.
+- `examples/catalog`: sklep, który czyta bazę i pliki CSV. `examples/catalog/seed` wpisuje do bazy produkty.
 - `examples/browser`: soos na gotowej stronie, do otwarcia w przeglądarce.
-- `boot/`: jądro, sieć, biblioteka programów i maszyny. To C i asembler, bo Sowa nie ma dostępu do sprzętu. `sh boot/test.sh` sprawdza sieć i pamięć losowymi danymi.
+- `boot/`: jądro, sieć, biblioteka programów i maszyny. To C i asembler, bo Sowa nie ma dostępu do sprzętu. `sh boot/test.sh` sprawdza losowymi danymi sieć, pamięć, prawa do plików i czytnik SQLite.
 
 ## Zmiany
 
-W każdym projekcie Sowy, który zmieniasz (`.`, `libraries/lms`, `tools/pack`, `tools/sign`, `tools/web`, `examples/site`), uruchom `sowa check`, `sowa test` i `sowa review --base main`. Wynik wklej do opisu PR według [zasad Sowy](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
+W każdym projekcie Sowy, który zmieniasz (`.`, `libraries/lms`, `tools/pack`, `tools/sign`, `tools/web`, `examples/site`, `examples/catalog`, `examples/catalog/seed`), uruchom `sowa check`, `sowa test` i `sowa review --base main`. Wynik wklej do opisu PR według [zasad Sowy](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
 
 ## Czego brakuje
 
-- HTTPS, IPv6, plików i połączeń wychodzących. Prawa `folder` i `host` są sprawdzane przy instalacji, ale program nie ma jeszcze jak ich użyć.
+- HTTPS, IPv6, zapisu do plików i bazy oraz połączeń wychodzących. Prawa `folder` i `host` są sprawdzane przy instalacji, ale program nie ma jeszcze jak ich użyć.
 - Próby w chmurze i na prawdziwym sprzęcie. Procesory x86 nie są obsługiwane.
 - Ochrony przed kimś, kto ma dostęp do dysku serwera. Może po restarcie ukryć najnowsze paczki.
 - Próby nowej wersji przed podmianą i samoczynnego powrotu, gdy się zepsuje.

@@ -80,7 +80,7 @@ fn summary(package: Bytes) -> Summary | StrangePackage
     return StrangePackage
   order = to_text(slice(package, 0, end)) as String or return StrangePackage
   // Inne znaki, np. sterujące terminalem, mogłyby ukryć część linii przed człowiekiem.
-  if not matches(order, "^(deploy|undo) [a-z0-9 :/+._-]+$")
+  if not matches(order, "^(deploy|undo) [a-zA-Z0-9 :/+._*-]+$")
     return StrangePackage
   rights = split(order, " ").filter(w => starts_with(w, "+"))
   return Summary(order: order, new_rights: rights.map(w => join(split(w, "+"), "")))

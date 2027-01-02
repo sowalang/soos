@@ -1,0 +1,24 @@
+fn page(path: String, query: String, db: Db, files: Files) -> Response
+  return handle(Request(path: path, query: query), db, files)
+
+test Na stronie są produkty z bazy i raporty, ale nie inne pliki
+  db.save("products", key: "1", value: Product(name: "Kubek <b>", price: 35, stock: 4))
+  files.write("reports/2026-11.csv", "dzień,sztuk\n1,7\n") is FileSaved
+  files.write("reports/notatka.txt", "x") is FileSaved
+  home = page("/", "", db, files) as Ok
+  text = to_string(home.body)
+  contains(text, "<td>Kubek &lt;b&gt;<td>35 zł<td>4") == true
+  contains(text, "/report?name=2026-11.csv") == true
+  contains(text, "notatka") == false
+
+test Raport to tabela z pliku CSV
+  files.write("reports/2026-11.csv", "dzień,sztuk\n1,7\n") is FileSaved
+  one = page("/report", "name=2026-11.csv", db, files) as Ok
+  contains(to_string(one.body), "<tr><td>dzień<td>sztuk</tr><tr><td>1<td>7</tr>") == true
+  page("/report", "name=brak.csv", db, files) is NotFound
+  page("/report", "", db, files) is NotFound
+
+test Adres strony nie sięga poza katalog z raportami
+  files.write("private/costs.csv", "a,b\n") is FileSaved
+  page("/report", "name=../private/costs.csv", db, files) is NotFound
+  page("/report", "name=%2e%2e%2fprivate%2fcosts.csv", db, files) is NotFound

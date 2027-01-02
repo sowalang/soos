@@ -1,6 +1,7 @@
 // Jądro soos: konsola, paczki, sieć i programy w osobnej pamięci. Sprzęt jest w plikach hw_.
 // W asemblerze Apple średnik zaczyna komentarz, więc instrukcje dzieli \n.
 #include "hw.h"
+#include "data.h"
 
 u64 stack_top = RAM + RAM_SIZE;
 u64 heap = HEAP, heap_start = HEAP, heap_end = NET, stack_end = RAM + RAM_SIZE, stack_size = STACK;
@@ -44,7 +45,7 @@ u64 now_ms(void) { return clock_ns() / 1000000; }
 
 typedef struct { u64 x[31], sp, pc, pstate, q[64], fpcr, fpsr; } Context;   // kolejność zna start.s
 typedef struct {
-    Context c; char name[32]; int running, waiting, event; u64 wake, base, again; u32 ports[8], port_count;
+    Context c; char name[32]; int running, waiting, event; u64 wake, base, again; u32 ports[8], port_count; Reads reads;
     u8 text[200]; u32 text_len; u8 last;
 } App;
 __attribute__((aligned(16))) static App apps[APPS];
@@ -185,10 +186,13 @@ static void serve(App *a) {
     u8 *m = 0;
     if (what == 1) n = x[1] < 1024 ? x[1] : 1024;
     if (what == 10) n = CONNS;
-    if (((what == 1 || what == 7 || what == 8) && n) || what == 10) {
-        u64 addr = what == 7 || what == 8 ? x[1] : x[0];
-        m = app_memory(addr, &n, what == 7 || what == 10);
-        if (!m || (what == 10 && n < CONNS)) { stop_app(a, " zatrzymany: zły adres danych ", addr, 1, 1); return; }
+    if (what >= 12 && what <= 14) n = what == 13 ? (x[2] < 4096 ? x[2] : 4096) : sizeof(File);
+    if (((what == 1 || what == 7 || what == 8 || what == 13) && n) || what == 10 || what == 12 || what == 14) {
+        u64 addr = what == 1 || what == 10 || what == 14 ? x[0] : x[1];
+        m = app_memory(addr, &n, what == 7 || what == 10 || what == 12 || what == 13);
+        // Ścieżka i wpis o pliku mają leżeć w jednej stronie, a wpis na granicy 8 bajtów.
+        int cut = (what == 10 && n < CONNS) || ((what == 12 || what == 14) && (n < sizeof(File) || addr % 8));
+        if (!m || cut) { stop_app(a, " zatrzymany: zły adres danych ", addr, 1, 1); return; }
     }
     if (what == 0) stop_app(a, " skończył z kodem ", x[0] & 255, 0, (x[0] & 255) != 0);
     else if (what == 1) { for (u64 i = 0; i < n; i++) app_char(a, m[i]); x[0] = n; }
@@ -202,6 +206,15 @@ static void serve(App *a) {
     else if (what == 9) net_close(me, (u32)x[0], x[1] != 0);
     else if (what == 10) for (u32 i = 0; i < CONNS; i++) m[i] = net_state(me, i);
     else if (what == 11) { a->wake = until(x[0]); a->waiting = 1; }
+    else if (what == 12) x[0] = (u64)data_next(&a->reads, x[0], (File *)m);
+    else if (what == 13) x[0] = n ? (u64)data_read(&a->reads, x[0], x[3], m, n) : 0;
+    else if (what == 14) {
+        // Kopia, żeby ścieżka zawsze miała koniec.
+        char path[sizeof(File)];
+        memcpy(path, m, sizeof path);
+        path[sizeof path - 1] = 0;
+        x[0] = (u64)data_right(&a->reads, path);
+    }
     else stop_app(a, " zatrzymany: nieznane wywołanie ", what, 0, 1);
 }
 
@@ -239,7 +252,7 @@ static u64 order_len;
 static int digit(u8 c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
 static int same(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 
-// "start NAZWA port:80 PROGRAM", a program jest w zapisie szesnastkowym. Portów może nie być. Nowa wersja zajmuje miejsce starej.
+// "start NAZWA port:80 read:/data/ PROGRAM", a program jest w zapisie szesnastkowym. Praw może nie być. Nowa wersja zajmuje miejsce starej.
 static int accepted;
 static void start_app(u8 *s, u64 n) {
     char name[32];
@@ -248,8 +261,17 @@ static void start_app(u8 *s, u64 n) {
     name[i] = 0;
     if (i == 0 || i == n || s[i] != ' ') return;
     u32 ports[8], count = 0;
+    static Reads reads;
+    reads.count = 0;
     i++;
-    while (i + 5 < n && !memcmp(s + i, "port:", 5)) {
+    while (i + 5 < n && (!memcmp(s + i, "port:", 5) || !memcmp(s + i, "read:", 5))) {
+        if (s[i] == 'r') {
+            u64 from = i += 5;
+            while (i < n && s[i] != ' ') i++;
+            if (!reads_add(&reads, s + from, i - from)) { put_text("soos: "); put_text(name); put_text(" chce czytać za dużo różnych plików, nic nie uruchamiam\n"); return; }
+            i++;
+            continue;
+        }
         u32 port = 0;
         for (i += 5; i < n && s[i] >= '0' && s[i] <= '9' && port < 65536; i++) port = port * 10 + (u32)(s[i] - '0');
         if (count < 8) ports[count++] = port;
@@ -268,6 +290,7 @@ static void start_app(u8 *s, u64 n) {
     load_app(to, m);
     memcpy(to->ports, ports, sizeof ports);
     to->port_count = count;
+    to->reads = reads;
     accepted = 1;
 }
 static void run_order(void) {

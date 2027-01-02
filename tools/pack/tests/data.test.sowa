@@ -1,0 +1,58 @@
+test Maska to dokładnie te pliki, a kropka nie zastępuje innego znaku
+  for path in ["/data/a.csv", "/data/.csv", "/data/żółw.csv"]
+    covers("/data/*.csv", path) == true
+  for path in ["/data/a.csv.bak", "/data/acsv", "/data/old/a.csv", "/database/a.csv", "/x/data/a.csv", "/data/"]
+    covers("/data/*.csv", path) == false
+  covers("/shop.db", "/shop.db") == true
+  covers("/shop.db", "/shopxdb") == false
+  covers("/shop.db", "/shop.db2") == false
+  covers("/", "/a/b") == true
+  covers("/data/", "/data") == false
+  covers("/*/2026-*.csv", "/old/2026-01.csv") == true
+  covers("/*/2026-*.csv", "/2026-01.csv") == false
+
+test Dane to posortowana lista plików i treść każdego od nowego sektora
+  area = data_area([StoredFile(path: "/b", content: to_bytes("druga")), StoredFile(path: "/a", content: with_zeros(to_bytes("x"), 513)), StoredFile(path: "/c", content: bytes([]))])
+  len(area) == 5 * 512
+  slice(area, 0, 19) == to_little(2, 8) + to_little(513, 8) + to_bytes("/a") + bytes([0])
+  slice(area, 256, 275) == to_little(4, 8) + to_little(5, 8) + to_bytes("/b") + bytes([0])
+  slice(area, 512, 531) == to_little(5, 8) + to_little(0, 8) + to_bytes("/c") + bytes([0])
+  slice(area, 1024, 1025) == to_bytes("x")
+  slice(area, 2048, 2053) == to_bytes("druga")
+
+test Dane stoją za obrazem, a dziennik dopiero za nimi
+  system = System(kernel: small(), soos: small(), key: "klucz", packages: [])
+  plain = disk(system) as Bytes
+  stored = [StoredFile(path: "/a", content: to_bytes("dane"))]
+  full = disk_with_data(system, stored) as Bytes
+  len(full) == len(plain) + 1024
+  slice(full, len(plain), len(full)) == data_area(stored)
+  slice(full, 20480, 20488) == to_bytes("SOOSDISK")
+  slice(full, 20520, 20536) == to_little(len(plain) / 512, 8) + to_little(1, 8)
+  // Nowe dane to nowy obraz, więc stary dziennik przestaje się liczyć.
+  slice(full, 20488, 20520) != slice(plain, 20488, 20520)
+  other = disk_with_data(system, [StoredFile(path: "/a", content: to_bytes("inne"))]) as Bytes
+  slice(other, 20488, 20520) != slice(full, 20488, 20520)
+
+test Plik na cały sektor nie zajmuje następnego, a długa lista zajmuje tyle sektorów, ile trzeba
+  two = data_area([StoredFile(path: "/a", content: with_zeros(to_bytes("x"), 512)), StoredFile(path: "/b", content: to_bytes("y"))])
+  len(two) == 3 * 512
+  slice(two, 256, 272) == to_little(2, 8) + to_little(1, 8)
+  slice(two, 1024, 1025) == to_bytes("y")
+  // 511 wpisów po 256 bajtów to 255 i pół sektora.
+  area = data_area(many_files(511))
+  len(area) == (256 + 511) * 512
+  slice(area, 0, 8) == to_little(256, 8)
+  slice(area, 256 * 512, 256 * 512 + 1) == to_bytes("x")
+
+fn many_files(count: Int) -> List<StoredFile>
+  var all = []
+  while len(all) < count
+    all = all + [StoredFile(path: "/" + to_string(len(all)), content: to_bytes("x"))]
+  return all
+
+test Jądro dostaje miejsce dziennika zaraz za danymi
+  full = disk_with_data(System(kernel: small(), soos: small(), key: "klucz", packages: []), [StoredFile(path: "/a", content: to_bytes("dane"))]) as Bytes
+  // Miejsce dziennika stoi w programie UEFI tuż przed identyfikatorem obrazu.
+  before = at(split(to_hex(full), to_hex(slice(full, 20488, 20520))), 1)
+  matches(before, to_hex(to_little(len(full) / 512, 8)) + "$") == true

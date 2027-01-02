@@ -5,6 +5,9 @@ type Volume
   sectors: Int
 
 fn disk(system: System) -> Bytes | StrangeProgram | TooBig
+  return disk_with_data(system, [])
+
+fn disk_with_data(system: System, files: List<StoredFile>) -> Bytes | StrangeProgram | TooBig
   kernel = try flat(system.kernel, system.kernel, "_efi_main")
   soos = try flat(system.soos, system.kernel, "")
   key = to_bytes(system.key) + bytes([0])
@@ -18,11 +21,16 @@ fn disk(system: System) -> Bytes | StrangeProgram | TooBig
   size = whole(len(code) + 72 + len(rest), 4096)
   volume = volume_for(size)
   sectors = whole(64 + volume.sectors + 40, 2048)
-  id = lms.hash(code + rest)
-  head = to_little(soos.main, 8) + to_little(len(soos.memory), 8) + to_little(len(key), 8) + to_little(len(system.packages), 8) + to_little(sectors, 8) + id
+  data = data_area(files)
+  id = lms.hash(code + rest + data)
+  journal = sectors + len(data) / 512
+  head = to_little(soos.main, 8) + to_little(len(soos.memory), 8) + to_little(len(key), 8) + to_little(len(system.packages), 8) + to_little(journal, 8) + id
   place = to_little(len(code), 8) + to_little(72 + len(rest), 8)
   program = efi_header(size, kernel.main - kernel.first, place) + slice(code, 4096, len(code)) + head + rest
-  return partitions(fat(with_zeros(program, size), volume), id, sectors)
+  var place_of_data = bytes([])
+  if len(files) > 0
+    place_of_data = huge(sectors) + huge(len(files))
+  return partitions(fat(with_zeros(program, size), volume), id, sectors, place_of_data) + data
 
 // Najbliższa wielokrotność, nie mniejsza od x.
 fn whole(x: Int, step: Int) -> Int
@@ -81,8 +89,8 @@ fn fat(file: Bytes, volume: Volume) -> Bytes
   folder = with_zeros(entry(".          ", 16, 3, 0) + entry("..         ", 16, 2, 0) + entry("BOOTAA64EFI", 32, 4, len(file)), 512)
   return with_zeros(boot + table + table + root + efi + folder + file, volume.sectors * 512)
 
-// Partycja zaczyna się od sektora 64. W sektorze 40 jest identyfikator obrazu, po którym jądro poznaje swój dysk.
-fn partitions(volume: Bytes, id: Bytes, sectors: Int) -> Bytes
+// Partycja zaczyna się od sektora 64. W sektorze 40 jest identyfikator obrazu, po którym jądro poznaje swój dysk, i miejsce danych.
+fn partitions(volume: Bytes, id: Bytes, sectors: Int, place_of_data: Bytes) -> Bytes
   last = sectors - 1
   // C12A7328-F81F-11D2-BA4B-00A0C93EC93B: partycja, z której startuje UEFI.
   kind = bytes([40, 115, 42, 193, 31, 248, 210, 17, 186, 75, 0, 160, 201, 62, 201, 59])
@@ -93,7 +101,7 @@ fn partitions(volume: Bytes, id: Bytes, sectors: Int) -> Bytes
   protective = with_zeros(bytes([]), 446) + bytes([0, 0, 2, 0, 238, 255, 255, 255]) + long(1) + long(last)
   first = with_zeros(with_zeros(protective, 510) + bytes([85, 170]), 512)
   start = first + gpt(1, last, 2, id, sum) + entries
-  mark = with_zeros(start, 40 * 512) + to_bytes("SOOSDISK") + id
+  mark = with_zeros(start, 40 * 512) + to_bytes("SOOSDISK") + id + place_of_data
   return with_zeros(with_zeros(mark, 64 * 512) + volume, (sectors - 33) * 512) + entries + gpt(last, 1, sectors - 33, id, sum)
 
 fn gpt(here: Int, other: Int, entries: Int, id: Bytes, sum: Int) -> Bytes
