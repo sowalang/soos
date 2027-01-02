@@ -19,3 +19,6 @@ void *memcpy(void *d, const void *s, u64 n);
 void *memset(void *d, int c, u64 n);
 int memcmp(const void *x, const void *y, u64 n);
 u64 strlen(const char *s);
+
+// Funkcja biblioteki systemu, o którą program pyta przez dlsym. Lista kończy się zerami.
+typedef struct { const char *name; void *f; } Symbol;

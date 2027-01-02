@@ -38,6 +38,8 @@ void use_table(const u64 *t);
 #define FILES ((File *)(RAM + 0x03700000UL))     // 1 MB
 #define SOOS (RAM + 0x03800000UL)
 #define HEAP (RAM + 0x04000000UL)
+#define PIPES ((u8 *)(RAM + 0x0E7C0000UL))       // 4 razy po 64 KB, koniec sterty soos
+#define PIPE_SIZE 0x00010000u
 #define NET (RAM + 0x0E800000UL)
 #define SLOTS (RAM + 0x10000000UL)
 #define SLOT_SIZE 0x07200000UL

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sprawdza na Macu sieć, przydział pamięci, prawa do plików i czytanie bazy losowymi danymi. Trwa kilkanaście sekund.
+# Sprawdza na Macu sieć, przydział pamięci, prawa do plików, czytanie bazy i rozmowę z programem od TLS losowymi danymi. Trwa kilkanaście sekund.
 set -e
 cd "$(dirname "$0")/.."
 B=.sowa/boot
@@ -11,7 +11,10 @@ net=$!
 sqlite=$!
 (clang $W -fsanitize=address,undefined boot/data_fuzz.c -o $B/data_fuzz && $B/data_fuzz) &
 data=$!
+(clang $W -fsanitize=address,undefined boot/tls_fuzz.c -o $B/tls_fuzz && $B/tls_fuzz) &
+tls=$!
 clang $W -fsanitize=undefined -fno-builtin boot/memory_fuzz.c -o $B/memory_fuzz && $B/memory_fuzz
 wait $net
 wait $sqlite
 wait $data
+wait $tls

@@ -348,15 +348,9 @@ static int db_alone(Db *d) { return !d->inside; }
 static int db_zero(void *d) { return 0; }
 static int db_config(int what, ...) { return OTHER; }
 
-// Jedyna biblioteka, którą program może na soos otworzyć.
-static const struct { const char *name; void *f; } functions[] = {
+const Symbol sqlite_functions[] = {
     { "sqlite3_open", db_open }, { "sqlite3_close", db_close }, { "sqlite3_exec", db_exec }, { "sqlite3_prepare_v2", db_prepare },
     { "sqlite3_bind_text", db_bind }, { "sqlite3_step", db_step }, { "sqlite3_column_text", db_text }, { "sqlite3_column_bytes", db_bytes },
     { "sqlite3_reset", db_reset }, { "sqlite3_finalize", db_finalize }, { "sqlite3_errmsg", db_error }, { "sqlite3_get_autocommit", db_alone },
     { "sqlite3_changes", db_zero }, { "sqlite3_total_changes", db_zero }, { "sqlite3_threadsafe", db_zero }, { "sqlite3_wal_hook", db_zero },
-    { "sqlite3_wal_checkpoint_v2", db_zero }, { "sqlite3_config", db_config } };
-void *dlopen(const char *p, int how) { return is((const u8 *)p, strlen(p), "/usr/lib/libsqlite3.dylib") ? (void *)functions : 0; }
-void *dlsym(void *library, const char *name) {
-    for (u32 i = 0; library == functions && i < sizeof functions / sizeof *functions; i++) if (is((const u8 *)name, strlen(name), functions[i].name)) return functions[i].f;
-    return 0;
-}
+    { "sqlite3_wal_checkpoint_v2", db_zero }, { "sqlite3_config", db_config }, { 0, 0 } };

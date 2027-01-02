@@ -25,4 +25,6 @@ Każda paczka w dzienniku ma sektor nagłówka (`SOOSPACK`, skrót obrazu, rozmi
 
 Na początku jest lista plików posortowana po ścieżce. Wpis ma 256 bajtów: sektor, od którego zaczyna się treść, licząc od początku danych (8 bajtów), rozmiar (8 bajtów) i ścieżka zakończona zerem. Dalej stoi treść plików, każda od nowego sektora.
 
+Plik `/.env/NAZWA-PROGRAMU` to [hasła programu](data.md#hasła). Jądro daje go tylko temu programowi, a przez prawo `read:` nie da się go przeczytać.
+
 Skrót obrazu obejmuje też dane. Jądro umie je tylko czytać.

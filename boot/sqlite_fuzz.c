@@ -3,8 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define dlopen soos_dlopen
-#define dlsym soos_dlsym
 #include "sqlite.c"
 
 static u64 seed = 88172645463325252UL;
@@ -59,7 +57,7 @@ static void make(const char *file, int page, int rows, int reserve, int vacuum, 
 }
 
 typedef struct { void *open, *close, *prepare, *bind, *step, *text, *bytes, *reset, *finalize; } Names;
-static void *f(const char *name) { void *p = soos_dlsym(soos_dlopen("/usr/lib/libsqlite3.dylib", 2), name); if (!p) bad(name); return p; }
+static void *f(const char *name) { const Symbol *p = sqlite_functions; while (p->name && strcmp(p->name, name)) p++; if (!p->name) bad(name); return p->f; }
 #define OURS(name) ((__typeof__(&name))f(#name))
 
 static u64 compared;

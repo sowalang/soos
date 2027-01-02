@@ -91,7 +91,7 @@ WEAK int fcntl(int fd, int cmd, ...) { if (fd >= 0 && fd <= 2) return 0; err = 9
 WEAK int open(const char *p, int f, ...) { err = 2; return -1; }
 WEAK i64 lseek(int fd, i64 o, int w) { err = 29; return -1; }
 WEAK i64 pread(int fd, void *b, u64 n, i64 o) { err = 9; return -1; }
-int poll(void *f, u32 n, int t) { return 0; }
+WEAK int poll(void *f, u32 n, int t) { return 0; }
 __attribute__((noreturn)) void _exit(int c) { sys_exit(c); }
 __attribute__((noreturn)) void exit(int c) { sys_exit(c); }
 
@@ -125,7 +125,7 @@ static char **argvp = argv_;
 int *_NSGetArgc(void) { return &argc_; }
 char ***_NSGetArgv(void) { return &argvp; }
 // Program działa w jednym wątku, więc SOWA_THREADS=1.
-char *getenv(const char *k) { const char *w = "SOWA_THREADS"; while (*k && *k == *w) k++, w++; return *k == *w ? "1" : 0; }
+WEAK char *getenv(const char *k) { const char *w = "SOWA_THREADS"; while (*k && *k == *w) k++, w++; return *k == *w ? "1" : 0; }
 int signal(int s, void *h) { return 0; }
 int sigaction(int s, const void *a, void *o) { return 0; }
 int sigaltstack(const void *a, void *o) { return 0; }

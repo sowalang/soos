@@ -1,11 +1,12 @@
 // Każdy bajt pakietu pisze obcy człowiek. Dlatego długości są sprawdzane przed każdym odczytem, a pakiet, który choć trochę nie pasuje, znika bez odpowiedzi.
-// Uproszczenia: bez IPv6, kawałkowania IP i SACK. Odpowiedź idzie pod adres karty, z której przyszedł pakiet, więc nie ma tras ani pytań ARP.
+// Uproszczenia: bez IPv6, kawałkowania IP i SACK. Odpowiedź idzie pod adres karty, z której przyszedł pakiet. Pytania ARP i DNS wysyła tylko program, który sam się łączy.
 #include "net.h"
 
 typedef struct {
     u8 used, app, accepted, dead, peer_fin, fin, need_ack, rtt_on, recovering, ws, mac[6];   // fin: 1 czeka, 2 wysłany, 3 potwierdzony
+    u8 out, opening, why;       // out: łączył się program. opening: 1 pyta o adres z nazwy, 2 czeka na odpowiedź serwera. why: jak w net_state
     u32 rip, rcv, una, nxt, max, wl1, recover, wnd, cwnd, slow, mss, dup, tries, rto, srtt, rttvar, rtt_seq;
-    u32 rx_at, rx_n, tx_at, tx_n, port, rport;
+    u32 rx_at, rx_n, tx_at, tx_n, port, rport, ask;     // ask: numer pytania DNS i port, z którego wyszło
     int owner;
     u64 timer, last, closed, rtt_at, probe;
 } Conn;
@@ -13,7 +14,7 @@ typedef struct { int owner; u32 port; } Listener;
 static Conn conns[CONNS];
 static Listener listeners[8];
 static u8 *buffers, my_mac[6];
-static u32 my_ip;
+static u32 my_ip, mask, gateway, resolvers[2];   // z DHCP
 static u64 secret[2];
 
 static u8 *rx(Conn *c) { return buffers + (u64)(c - conns) * (RX + TX); }
@@ -87,7 +88,7 @@ static void output(Conn *c) {
 // ---------- połączenia ----------
 static void kill(Conn *c, int tell) {
     if (!c->used || c->dead) return;
-    if (tell) send_tcp(c->mac, c->rip, c->port, c->rport, c->nxt, c->rcv, RST | ACK, 0, 20, 0);
+    if (tell && !c->opening) send_tcp(c->mac, c->rip, c->port, c->rport, c->nxt, c->rcv, RST | ACK, 0, 20, 0);
     c->dead = 1; c->timer = 0;
     if (c->app) net_event(c->owner); else c->used = 0;
 }
@@ -121,21 +122,42 @@ static u32 cookie(u32 ip, u32 rport, u32 port, u32 isn, u64 minute, u32 extra) {
 }
 static Listener *listener(u32 port) { for (int i = 0; i < 8; i++) if (listeners[i].port == port) return &listeners[i]; return 0; }
 
-static void answer_syn(const u8 *mac, u32 ip, const u8 *t, u32 head) {
-    u32 mss = 536, scale = 15;
+// Rozmiar segmentu i skala okna z pierwszego pakietu drugiej strony. Skala 15: nie umie skalować.
+static int options(const u8 *t, u32 head, u32 *mss, u32 *scale) {
+    *mss = 536; *scale = 15;
     for (u32 i = 20; i < head && t[i];) {
         if (t[i] == 1) { i++; continue; }
-        if (i + 1 >= head || t[i + 1] < 2 || i + t[i + 1] > head) return;
-        if (t[i] == 2 && t[i + 1] == 4) mss = get16(t + i + 2);
-        if (t[i] == 3 && t[i + 1] == 3) scale = least(t[i + 2], 14);
+        if (i + 1 >= head || t[i + 1] < 2 || i + t[i + 1] > head) return 0;
+        if (t[i] == 2 && t[i + 1] == 4) *mss = get16(t + i + 2);
+        if (t[i] == 3 && t[i + 1] == 3) *scale = least(t[i + 2], 14);
         i += t[i + 1];
     }
-    u32 size = 0, isn = get32(t + 4);
-    while (size < 3 && sizes[size + 1] <= least(mss, largest)) size++;
+    return 1;
+}
+static void my_options(int scale) {
     u8 *o = frame + 54;
     o[0] = 2; o[1] = 4; put16(o + 2, largest);
-    if (scale < 15) { o[4] = 1; o[5] = 3; o[6] = 3; o[7] = 0; }
+    if (scale) { o[4] = 1; o[5] = 3; o[6] = 3; o[7] = 0; }
+}
+static void answer_syn(const u8 *mac, u32 ip, const u8 *t, u32 head) {
+    u32 mss, scale, size = 0, isn = get32(t + 4);
+    if (!options(t, head, &mss, &scale)) return;
+    while (size < 3 && sizes[size + 1] <= least(mss, largest)) size++;
+    my_options(scale < 15);
     send_tcp(mac, ip, get16(t + 2), get16(t), cookie(ip, get16(t), get16(t + 2), isn, now_ms() / 60000, size << 4 | scale), isn + 1, SYN | ACK, RX, scale < 15 ? 28 : 24, 0);
+}
+// Wolne miejsce na połączenie albo 0. Gdy miejsca nie ma, odpada połączenie już skończone, a jak takich nie ma, to takie, na którym najdłużej nic się nie działo.
+// O tym drugim musi się jeszcze dowiedzieć program, więc nowe wejdzie dopiero za następnym razem. Połączeń, które otworzył program, obcy tak nie zamknie.
+static Conn *place(void) {
+    Conn *to = 0, *idle = 0, *over = 0;
+    for (int i = CONNS - 1; i >= 0; i--) {
+        Conn *x = &conns[i], **oldest = finished(x) ? &over : &idle;
+        if (!x->used) to = x;
+        else if (!x->dead && !(x->out && x->app) && (!*oldest || x->last < (*oldest)->last)) *oldest = x;
+    }
+    if (!to && over) { kill(over, 0); to = over; }
+    if (!to && idle) kill(idle, 1);
+    return to;
 }
 static Conn *open_conn(const u8 *mac, u32 ip, const u8 *t) {
     Listener *l = listener(get16(t + 2));
@@ -144,16 +166,8 @@ static Conn *open_conn(const u8 *mac, u32 ip, const u8 *t) {
     if (!l || age > 1 || age > minute) return 0;
     u32 good = cookie(ip, get16(t), get16(t + 2), seq - 1, minute - age, extra);
     if (c != good) return c >> 20 == good >> 20 ? (Conn *)-1 : 0;
-    Conn *to = 0, *idle = 0, *over = 0;
-    for (int i = CONNS - 1; i >= 0; i--) {
-        Conn *x = &conns[i], **oldest = finished(x) ? &over : &idle;
-        if (!x->used) to = x;
-        else if (!x->dead && (!*oldest || x->last < (*oldest)->last)) *oldest = x;
-    }
-    // Gdy miejsca nie ma, odpada połączenie już skończone, a jak takich nie ma, to takie, na którym najdłużej nic się nie działo.
-    // O tym drugim musi się jeszcze dowiedzieć program, więc nowe wejdzie, gdy klient ponowi pakiet.
-    if (!to && over) { kill(over, 0); to = over; }
-    if (!to) { if (idle) kill(idle, 1); return (Conn *)-1; }
+    Conn *to = place();
+    if (!to) return (Conn *)-1;
     u32 scale = extra & 15;
     *to = (Conn){ .used = 1, .app = 1, .ws = (u8)(scale == 15 ? 0 : scale), .rip = ip, .rcv = seq, .una = ack, .nxt = ack, .max = ack, .wl1 = seq, .mss = sizes[extra >> 4],
         .port = get16(t + 2), .rport = get16(t), .owner = l->owner, .rto = 1000, .slow = TX, .last = now_ms() };
@@ -234,13 +248,13 @@ static void dhcp_send(void) {
     u8 *o = b + 240;
     *o++ = 53; *o++ = 1; *o++ = dhcp_state ? 3 : 1;
     if (dhcp_state == 1) { *o++ = 50; *o++ = 4; put32(o, dhcp_ip); o += 4; *o++ = 54; *o++ = 4; put32(o, dhcp_server); o += 4; }
-    *o++ = 55; *o++ = 3; *o++ = 1; *o++ = 3; *o++ = 51; *o = 255;
+    *o++ = 55; *o++ = 4; *o++ = 1; *o++ = 3; *o++ = 6; *o++ = 51; *o = 255;
     put16(u, 68); put16(u + 2, 67); put16(u + 4, 308);
     send_ip(all, my_ip, 0xffffffff, 17, 308);
 }
 static void dhcp_reply(const u8 *b, u32 n) {
     if (n < 244 || b[0] != 2 || get32(b + 4) != dhcp_id || memcmp(b + 28, my_mac, 6) || get32(b + 236) != 0x63825363) return;
-    u32 kind = 0, server = 0, lease = 3600, ip = get32(b + 16);
+    u32 kind = 0, server = 0, lease = 3600, ip = get32(b + 16), net = 0, way = 0, names[2] = { 0, 0 };
     for (u32 i = 240; i < n && b[i] != 255;) {
         if (b[i] == 0) { i++; continue; }
         if (i + 2 > n || i + 2 + b[i + 1] > n) return;
@@ -248,14 +262,131 @@ static void dhcp_reply(const u8 *b, u32 n) {
         if (b[i] == 53 && size == 1) kind = v[0];
         if (b[i] == 54 && size == 4) server = get32(v);
         if (b[i] == 51 && size == 4) lease = get32(v);
+        if (b[i] == 1 && size == 4) net = get32(v);
+        if (b[i] == 3 && size >= 4) way = get32(v);
+        if (b[i] == 6 && size >= 4) { names[0] = get32(v); names[1] = size >= 8 ? get32(v + 4) : names[0]; }
         i += 2 + size;
     }
     if (kind == 2 && dhcp_state == 0 && ip && ip >> 28 < 14 && ip >> 24 != 127) { dhcp_ip = ip; dhcp_server = server; dhcp_state = 1; dhcp_wait = 1000; dhcp_send(); dhcp_next = now_ms() + dhcp_wait; }
     else if (kind == 5 && dhcp_state && ip == dhcp_ip) {
         if (my_ip != ip) { my_ip = ip; net_address(ip); }
+        mask = net; gateway = way; resolvers[0] = names[0]; resolvers[1] = names[1];
         dhcp_state = 2; dhcp_wait = 1000;
         dhcp_next = now_ms() + (u64)most(60, lease / 2) * 1000;
     } else if (kind == 6 && dhcp_state) { dhcp_state = 0; dhcp_next = now_ms() + 1000; }
+}
+
+// ---------- połączenia, które otwiera program ----------
+// Komputery w sieci lokalnej: adres IP i adres karty. Liczy się tylko odpowiedź na własne pytanie, najdłużej przez minutę.
+typedef struct { u32 ip; u8 mac[6], known; u64 at; } Neighbour;
+static Neighbour neighbours[8];
+static void send_arp(const u8 *mac, const u8 *whose, u32 kind, u32 ip) {
+    u8 *a = frame + 14;
+    memcpy(frame, mac, 6); memcpy(frame + 6, my_mac, 6); put16(frame + 12, 0x0806);
+    put32(a, 0x00010800); put32(a + 4, 0x06040000 | kind); memcpy(a + 8, my_mac, 6); put32(a + 14, my_ip); memcpy(a + 18, whose, 6); put32(a + 24, ip);
+    hw_send(frame, 42);
+}
+// Karta, do której trzeba wysłać pakiet na ten adres: komputer w tej samej sieci albo brama. 0: trzeba poczekać na odpowiedź.
+static const u8 *route(u32 ip) {
+    static const u8 all[6] = { 255, 255, 255, 255, 255, 255 }, nobody[6];
+    u32 to = (ip ^ my_ip) & mask || !mask ? gateway : ip;
+    u64 now = now_ms();
+    Neighbour *n = 0, *old = neighbours;
+    for (int i = 0; i < 8; i++) { if (neighbours[i].ip == to) n = &neighbours[i]; if (neighbours[i].at < old->at) old = &neighbours[i]; }
+    if (!to) return 0;
+    if (n && n->known && now - n->at < 60000) return n->mac;
+    if (!n || n->known || now - n->at >= 1000) { n = n ? n : old; *n = (Neighbour){ .ip = to, .at = now }; send_arp(all, nobody, 1, to); }
+    return 0;
+}
+static void go_on(void) { for (int i = 0; i < CONNS; i++) if (conns[i].used && conns[i].opening) conns[i].timer = 0; }
+static void arp_reply(const u8 *a) {
+    for (int i = 0; i < 8; i++) {
+        Neighbour *n = &neighbours[i];
+        if (n->ip != get32(a + 14) || n->known || a[8] & 1) continue;
+        memcpy(n->mac, a + 8, 6); n->known = 1; n->at = now_ms();
+        go_on();
+    }
+}
+
+static int usable(u32 ip) { return ip && ip >> 28 < 14 && ip >> 24 != 127 && ip != my_ip; }
+// Nazwa jako pytanie DNS o adres IPv4. Zwraca długość albo 0, gdy to nie jest nazwa. Na końcu nazwy nie ma samych cyfr, bo to byłby zły adres.
+static u32 question(const char *name, u8 *to) {
+    u32 n = 1, part = 0, letters = 0;
+    for (;; name++) {
+        if (*name && *name != '.') { if (n == 254 || n - part == 64) return 0; letters |= *name < '0' || *name > '9'; to[n++] = (u8)*name; continue; }
+        if (n == part + 1 || (!*name && !letters)) return 0;
+        to[part] = (u8)(n - part - 1);
+        part = n++;
+        if (!*name) break;
+        letters = 0;
+    }
+    to[part] = 0;
+    put16(to + n, 1); put16(to + n + 2, 1);
+    return n + 4;
+}
+// Nazwa serwera leży w miejscu na dane, bo program może pisać dopiero po połączeniu.
+static void ask_name(Conn *c, u32 server, const u8 *mac) {
+    u8 *u = frame + 34, *d = u + 8;
+    for (u32 i = 0; i < 20; i++) u[i] = 0;
+    put16(d, c->ask >> 16); d[2] = 1; d[5] = 1;
+    u32 n = 20 + question((const char *)tx(c), d + 12);
+    put16(u, c->ask & 0xffff); put16(u + 2, 53); put16(u + 4, n);
+    send_ip(mac, my_ip, server, 17, n);
+}
+#define REFUSED 1
+#define SILENT 2
+#define NO_NAME 3
+static void fail(Conn *c, u32 why) { c->why = (u8)why; kill(c, 0); }
+static void dns_reply(u32 from, const u8 *u, u32 n) {
+    static u8 asked[260];
+    const u8 *d = u + 8;
+    n -= 8;
+    Conn *c = 0;
+    for (int i = 0; i < CONNS; i++) if (conns[i].used && !conns[i].dead && conns[i].opening == 1 && conns[i].ask == (get16(d) << 16 | get16(u + 2))) c = &conns[i];
+    if (!c || (from != resolvers[0] && from != resolvers[1]) || !(d[2] & 128) || get16(d + 4) != 1) return;
+    u32 i = question((const char *)tx(c), asked);
+    if (i > n - 12 || memcmp(d + 12, asked, i)) return;
+    if (d[3] & 15 && (d[3] & 15) != 3) return;      // ten serwer nie umie odpowiedzieć, a następne pytanie idzie do drugiego
+    i += 12;
+    for (u32 left = get16(d + 6); left; left--) {
+        while (i < n && d[i] && d[i] < 64) i += d[i] + 1u;
+        if (i >= n) return;
+        i += d[i] ? 2 : 1;
+        if (i + 10 > n || i + 10 + get16(d + i + 8) > n) return;
+        if (get16(d + i) == 1 && get16(d + i + 2) == 1 && get16(d + i + 8) == 4 && usable(get32(d + i + 10))) {
+            c->rip = get32(d + i + 10); c->opening = 2; c->rto = 1000; c->timer = 0;
+            return;
+        }
+        i += 10 + get16(d + i + 8);
+    }
+    fail(c, NO_NAME);
+}
+// Następny krok łączenia. Całość trwa najwyżej 9 s, czyli krócej, niż program czeka na odpowiedź.
+static void reach(Conn *c) {
+    u64 now = now_ms();
+    if (now - c->last > 9000) { fail(c, SILENT); return; }
+    u32 to = c->opening == 2 ? c->rip : resolvers[c->tries & 1];
+    const u8 *mac = my_ip && to ? route(to) : 0;
+    if (!mac) { c->timer = now + 100; return; }
+    if (c->opening == 1) { c->tries++; ask_name(c, to, mac); }
+    else {
+        memcpy(c->mac, mac, 6);
+        my_options(1);
+        send_tcp(mac, c->rip, c->port, c->rport, c->una - 1, 0, SYN, RX, 28, 0);
+    }
+    c->timer = now + c->rto < c->last + 9001 ? now + c->rto : c->last + 9001;
+    c->rto *= 2;
+}
+static void opened(Conn *c, const u8 *t, u32 head) {
+    u32 flags = t[13], mss, scale;
+    if (c->opening != 2 || !(flags & ACK) || get32(t + 8) != c->una) return;
+    if (flags & RST) { fail(c, REFUSED); return; }
+    if (!(flags & SYN) || !options(t, head, &mss, &scale)) return;
+    c->opening = 0; c->timer = 0; c->tries = 0; c->rto = 1000; c->last = now_ms();
+    c->rcv = get32(t + 4) + 1; c->wl1 = c->rcv; c->wnd = get16(t + 14);
+    c->ws = (u8)(scale == 15 ? 0 : scale); c->mss = most(64, least(mss, largest)); c->cwnd = 10 * c->mss;
+    c->need_ack = 1;
+    net_event(c->owner);
 }
 
 // ---------- odbiór ----------
@@ -264,12 +395,9 @@ void net_frame(const u8 *f, u32 n) {
     const u8 *mac = f + 6, *p = f + 14;
     if (mac[0] & 1 || (memcmp(f, my_mac, 6) && !(f[0] & f[1] & f[2] & f[3] & f[4] & f[5] & (f[0] == 255)))) return;
     if (get16(f + 12) == 0x0806) {
-        if (!my_ip || get32(p) != 0x00010800 || get32(p + 4) != 0x06040001 || get32(p + 24) != my_ip) return;
-        u32 ip = get32(p + 14);
-        u8 *a = frame + 14;
-        memcpy(frame, mac, 6); memcpy(frame + 6, my_mac, 6); put16(frame + 12, 0x0806);
-        put32(a, 0x00010800); put32(a + 4, 0x06040002); memcpy(a + 8, my_mac, 6); put32(a + 14, my_ip); memcpy(a + 18, mac, 6); put32(a + 24, ip);
-        hw_send(frame, 42);
+        if (!my_ip || get32(p) != 0x00010800 || get32(p + 24) != my_ip) return;
+        if (get32(p + 4) == 0x06040001) send_arp(mac, mac, 2, get32(p + 14));
+        if (get32(p + 4) == 0x06040002 && !(f[0] & 1)) arp_reply(p);
         return;
     }
     if (get16(f + 12) != 0x0800 || p[0] >> 4 != 4) return;
@@ -285,8 +413,15 @@ void net_frame(const u8 *f, u32 n) {
         send_ip(mac, my_ip, from, 1, size);
         return;
     }
+    u32 s = (from >> 16) + (from & 0xffff) + (to >> 16) + (to & 0xffff) + p[9];
+    if (p[9] == 17 && get16(t) == 53) {
+        u32 k = get16(t + 4);
+        if (k >= 20 && k <= size && (!get16(t + 6) || !fold(sum(t, k, s + k)))) dns_reply(from, t, k);
+        return;
+    }
     if (p[9] != 6 || size < 20) return;
-    u32 h = (t[12] >> 4) * 4u, s = (from >> 16) + (from & 0xffff) + (to >> 16) + (to & 0xffff) + 6 + size;
+    u32 h = (t[12] >> 4) * 4u;
+    s += size;
     if (h < 20 || h > size || fold(sum(t, size, s))) return;
     u32 flags = t[13] & 63, rport = get16(t), port = get16(t + 2);
     Conn *c = 0;
@@ -298,7 +433,8 @@ void net_frame(const u8 *f, u32 n) {
         // Połączenie sprzed restartu: klient ma się dowiedzieć, że już go nie ma.
         if (!c && flags & ACK && !(flags & RST)) send_tcp(mac, from, port, rport, get32(t + 8), 0, RST, 0, 20, 0);
     }
-    if (c) segment(c, t, h, size - h);
+    if (c && c->opening) opened(c, t, h);
+    else if (c) segment(c, t, h, size - h);
 }
 
 void net_tick(void) {
@@ -312,6 +448,7 @@ void net_tick(void) {
     }
     for (Conn *c = conns; c < conns + CONNS; c++) {
         if (!c->used || c->dead) continue;
+        if (c->opening) continue;
         if (!c->app && now - c->closed > 60000) { kill(c, c->fin != 3); continue; }
         if (c->app && now - c->last > 300000) { kill(c, 1); continue; }
         // Po minucie ciszy pyta, czy klient jeszcze jest.
@@ -334,6 +471,7 @@ void net_tick(void) {
 void net_flush(void) {
     for (Conn *c = conns; c < conns + CONNS; c++) {
         if (!c->used || c->dead) continue;
+        if (c->opening) { if (now_ms() >= c->timer) reach(c); continue; }
         if (c->tx_n || c->fin) output(c);
         if (c->need_ack) emit(c, c->nxt, 0, 0);
     }
@@ -352,6 +490,36 @@ int net_listen(int owner, u32 port) {
     if (!l) return 0;
     *l = (Listener){ owner, port };
     return 1;
+}
+// Adres zapisany liczbami, np. 10.0.0.5, albo 0, gdy to nazwa.
+static u32 numbers(const char *s) {
+    u32 ip = 0;
+    for (int i = 0; i < 4; i++) {
+        u32 v = 0, n = 0;
+        for (; *s >= '0' && *s <= '9' && n < 4; s++, n++) v = v * 10 + (u32)(*s - '0');
+        if (!n || v > 255 || *s != (i < 3 ? '.' : 0)) return 0;
+        ip = ip << 8 | v; s++;
+    }
+    return ip;
+}
+#define MOST_OUT 32     // tyle połączeń może naraz otworzyć jeden program, żeby zostało miejsce na klientów
+int net_connect(int owner, const char *name, u32 port) {
+    u8 probe[260];
+    u32 ip = numbers(name), count = 0, from = 0;
+    for (int i = 0; i < CONNS; i++) count += conns[i].used && conns[i].out && conns[i].owner == owner;
+    if (!port || port > 65535 || (ip ? !usable(ip) : !question(name, probe)) || count >= MOST_OUT) return -1;
+    Conn *c = place();
+    if (!c) return -1;
+    while (!from) {
+        from = 49152 + hw_random() % 16384;
+        for (int i = 0; i < CONNS; i++) if (conns[i].used && conns[i].port == from) from = 0;
+        if (listener(from)) from = 0;
+    }
+    u32 first = hw_random();
+    *c = (Conn){ .used = 1, .app = 1, .accepted = 1, .out = 1, .opening = ip ? 2 : 1, .rip = ip, .una = first, .nxt = first, .max = first, .slow = TX,
+        .rto = 1000, .port = from, .rport = port, .owner = owner, .last = now_ms(), .ask = hw_random() << 16 | (1024 + hw_random() % 48128) };
+    if (!ip) memcpy(tx(c), name, strlen(name) + 1);
+    return (int)(c - conns);
 }
 static Conn *mine(int owner, u32 c) { return c < CONNS && conns[c].used && conns[c].app && conns[c].accepted && conns[c].owner == owner ? &conns[c] : 0; }
 int net_accept(int owner, u32 port, u32 *ip) {
@@ -378,6 +546,7 @@ i64 net_read(int owner, u32 i, u8 *to, u64 n, int peek) {
 i64 net_write(int owner, u32 i, const u8 *from, u64 n) {
     Conn *c = mine(owner, i);
     if (!c || c->dead || c->fin) return -2;
+    if (c->opening) return -1;
     u32 room = TX - c->tx_n, k = n < room ? (u32)n : room, at = (c->tx_at + c->tx_n) % TX, first = least(k, TX - at);
     if (n && !k) return -1;
     memcpy(tx(c) + at, from, first); memcpy(tx(c), from + first, k - first);
@@ -391,13 +560,14 @@ void net_close(int owner, u32 i, int all) {
     if (!all) return;
     c->app = 0; c->closed = now_ms();
     if (c->dead) c->used = 0;
-    else if (c->rx_n) kill(c, 1);   // nieprzeczytane dane: klient nie może myśleć, że doszły
+    else if (c->rx_n || c->opening) kill(c, 1);   // nieprzeczytane dane: klient nie może myśleć, że doszły
     else settle(c);
 }
 u8 net_state(int owner, u32 i) {
     Conn *c = mine(owner, i);
     if (!c) return 0;
-    if (c->dead) return 15;
+    if (c->dead) return (u8)(15 | c->why << 4);
+    if (c->opening) return 0;
     return (u8)((c->rx_n || c->peer_fin) | (TX - c->tx_n >= TX / 4) << 1 | (c->peer_fin && !c->rx_n) << 2);
 }
 void net_drop(int owner) {

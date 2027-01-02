@@ -16,6 +16,10 @@ Liczby mają najmłodszy bajt na początku.
 
 Biblioteka to funkcje, których program w Sowie oczekuje od systemu (`boot/library.c` i `boot/app.c`). Jest w każdym obrazie, więc działa z prawami programu, a nie jądra.
 
+## Dwa programy w paczce
+
+Program z prawem `host:` ma w paczce zaraz za swoim obrazem drugi, w tym samym układzie. To [program od TLS](../../../tls/docs/tls.md#dwa-programy). Obu dotyczy jeden podpis.
+
 ## Starsze procesory
 
 Kompilator dla Apple Silicon używa instrukcji `ldapur` i `stlur`, których nie mają serwery z Neoverse N1. Narzędzie zamienia je na zwykłe `ldur` i `stur`. Różnią się tylko porządkiem pamięci między procesorami, a soos używa jednego.

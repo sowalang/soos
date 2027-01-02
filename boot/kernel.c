@@ -4,7 +4,7 @@
 #include "data.h"
 
 u64 stack_top = RAM + RAM_SIZE;
-u64 heap = HEAP, heap_start = HEAP, heap_end = NET, stack_end = RAM + RAM_SIZE, stack_size = STACK;
+u64 heap = HEAP, heap_start = HEAP, heap_end = (u64)PIPES, stack_end = RAM + RAM_SIZE, stack_size = STACK;
 
 void put_text(const char *s) { while (*s) { if (*s == '\n') hw_put('\r'); hw_put((u8)*s++); } }
 void put_hex(u64 x) { for (int i = 60; i >= 0; i -= 4) hw_put("0123456789abcdef"[(x >> i) & 15]); }
@@ -44,9 +44,14 @@ u64 now_ms(void) { return clock_ns() / 1000000; }
 #define BLOCKS (STACK_BLOCK + 3)
 
 typedef struct { u64 x[31], sp, pc, pstate, q[64], fpcr, fpsr; } Context;   // kolejność zna start.s
+#define HOSTS 8
+typedef struct { char name[254]; u32 port; } Host;    // z tym serwerem i portem program może się połączyć
 typedef struct {
-    Context c; char name[32]; int running, waiting, event; u64 wake, base, again; u32 ports[8], port_count; Reads reads;
+    Context c; char name[40]; int running, waiting, event; u64 wake, base, again; u32 ports[8], port_count; Reads reads; Host hosts[HOSTS]; u32 host_count;
     u8 text[200]; u32 text_len; u8 last;
+    // Program, który łączy się z serwerem, ma obok siebie drugi, od TLS: w osobnej pamięci i bez żadnych praw. Rozmawiają tylko przez rurę.
+    // helper: to jest ten drugi. pipe_at i pipe_end: co w rurze czeka na ten program.
+    int pair, helper; u32 pipe_at, pipe_end;
 } App;
 __attribute__((aligned(16))) static App apps[APPS];
 int enter_app(Context *c);
@@ -63,9 +68,13 @@ static u64 place(App *a, u64 addr, u64 room) {
     return 0;
 }
 
-static int image_ok(const Image *m, u64 len) {
-    if (len < sizeof *m || memcmp(m->magic, "SOOS", 4) || m->count == 0 || m->count > 8) return 0;
-    App probe = { .base = SLOTS };
+// Ile bajtów zajmuje program na początku b albo 0, gdy to nie jest program.
+static u64 image_size(const u8 *b, u64 len) {
+    Image head, *m = &head;
+    if (len < sizeof head) return 0;
+    memcpy(&head, b, sizeof head);
+    if (memcmp(m->magic, "SOOS", 4) || m->count == 0 || m->count > 8) return 0;
+    static App probe = { .base = SLOTS };
     u64 at = sizeof *m;
     for (u32 i = 0; i < m->count; i++) {
         Region r = m->regions[i];
@@ -76,10 +85,12 @@ static int image_ok(const Image *m, u64 len) {
         }
         at += r.size;
     }
-    return at == len;
+    return at;
 }
 
-static void load_app(App *a, const Image *m) {
+static void load_app(App *a, const u8 *from) {
+    Image head, *m = &head;
+    memcpy(&head, from, sizeof head);
     fill_u64((u64 *)a->base, BLOCKS * BLOCK / 8);
     memset(&a->c, 0, sizeof a->c);
     u64 *top = (u64 *)a->base, *middle = top + 512, *code = top + 1024, *library = top + 3072;
@@ -90,7 +101,7 @@ static void load_app(App *a, const Image *m) {
     middle[(LIBRARY - CODE) / BLOCK] = ((u64)library + offset) | 3;
     for (u64 i = 0; i < HEAP_BLOCKS; i++) middle[(APP_HEAP - CODE) / BLOCK + i] = (a->base + offset + (HEAP_BLOCK + i) * BLOCK) | user | NOT_USER | 1;
     for (u64 i = 0; i < 3; i++) middle[(APP_STACK - CODE) / BLOCK + i] = (a->base + offset + (STACK_BLOCK + i) * BLOCK) | user | NOT_USER | 1;
-    const u8 *data = (const u8 *)(m + 1);
+    const u8 *data = from + sizeof head;
     for (u32 i = 0; i < m->count; i++) {
         Region r = m->regions[i];
         u64 to = place(a, r.addr, r.room);
@@ -104,6 +115,7 @@ static void load_app(App *a, const Image *m) {
     }
     __asm__ volatile("dsb ish\nic iallu\ndsb ish\nisb" : : : "memory");
     a->c.x[0] = m->main;
+    a->c.x[1] = (u64)a->helper;
     a->c.pc = m->begin;
     a->c.sp = APP_STACK + 3 * BLOCK;
     a->text_len = 0; a->last = 0;
@@ -146,6 +158,12 @@ static void stop_app(App *a, const char *why, u64 number, int hex, int broken) {
     if (hex) put_hex(number); else put_number(number);
     put_text("\n");
     a->running = 0;
+    // Program bez swojego TLS nie ma sensu, i na odwrót, więc kończą się razem.
+    App *other = a->pair >= 0 ? &apps[a->pair] : 0;
+    a->pair = -1;
+    if (other) { other->pair = -1; other->running = 0; if (other->text_len) app_line(other); }
+    if (a->helper) { a = other; broken = 1; }
+    if (!a) return;
     // Po sekundzie jądro mówi soos, że program się zepsuł, a soos decyduje, czy uruchomić go jeszcze raz.
     if (broken) a->again = now_ms() + 1000;
     net_drop((int)(a - apps));
@@ -170,6 +188,30 @@ static int listen_for(App *a, u64 port) {
     return 0;
 }
 
+// Numer serwera, z którym programowi wolno się połączyć, albo -1. Program nigdy nie podaje adresu IP z DNS, bo o niego pyta samo jądro.
+static i64 host_right(App *a, const u8 *name, u64 n, u64 port) {
+    for (u32 i = 0; n && i < a->host_count; i++) if (a->hosts[i].port == port && strlen(a->hosts[i].name) == n && !memcmp(a->hosts[i].name, name, n)) return i;
+    return -1;
+}
+// Pisze do rury drugiego programu i czyta ze swojej. 0: trzeba poczekać, -1: drugiego programu nie ma.
+static i64 pipe_write(App *a, const u8 *from, u64 n) {
+    if (a->pair < 0) return -1;
+    App *to = &apps[a->pair];
+    if (to->pipe_at == to->pipe_end) to->pipe_at = to->pipe_end = 0;
+    if (n > PIPE_SIZE - to->pipe_end) n = PIPE_SIZE - to->pipe_end;
+    memcpy(PIPES + (u64)a->pair * PIPE_SIZE + to->pipe_end, from, n);
+    to->pipe_end += (u32)n;
+    if (n) to->event = 1;
+    return (i64)n;
+}
+static i64 pipe_read(App *a, u8 *to, u64 n) {
+    if (a->pair < 0) return -1;
+    if (n > a->pipe_end - a->pipe_at) n = a->pipe_end - a->pipe_at;
+    memcpy(to, PIPES + (u64)(a - apps) * PIPE_SIZE + a->pipe_at, n);
+    a->pipe_at += (u32)n;
+    if (n && a->pipe_at == a->pipe_end) apps[a->pair].event = 1;
+    return (i64)n;
+}
 static void serve(App *a) {
     u64 esr;
     __asm__ volatile("mrs %0, esr_el1" : "=r"(esr));
@@ -186,12 +228,14 @@ static void serve(App *a) {
     u8 *m = 0;
     if (what == 1) n = x[1] < 1024 ? x[1] : 1024;
     if (what == 10) n = CONNS;
+    if (what == 15 || what == 18 || what == 19) n = x[1];
+    if (what == 17) n = x[2] < 4096 ? x[2] : 4096;
     if (what >= 12 && what <= 14) n = what == 13 ? (x[2] < 4096 ? x[2] : 4096) : sizeof(File);
-    if (((what == 1 || what == 7 || what == 8 || what == 13) && n) || what == 10 || what == 12 || what == 14) {
-        u64 addr = what == 1 || what == 10 || what == 14 ? x[0] : x[1];
-        m = app_memory(addr, &n, what == 7 || what == 10 || what == 12 || what == 13);
-        // Ścieżka i wpis o pliku mają leżeć w jednej stronie, a wpis na granicy 8 bajtów.
-        int cut = (what == 10 && n < CONNS) || ((what == 12 || what == 14) && (n < sizeof(File) || addr % 8));
+    if (((what == 1 || what == 7 || what == 8 || what == 13 || what == 15 || what >= 17) && what <= 19 && n) || what == 10 || what == 12 || what == 14) {
+        u64 addr = what == 1 || what == 10 || what >= 14 ? x[0] : x[1];
+        m = app_memory(addr, &n, what == 7 || what == 10 || what == 12 || what == 13 || what == 17 || what == 19);
+        // Nazwa serwera, ścieżka i wpis o pliku mają leżeć w jednej stronie, a wpis na granicy 8 bajtów.
+        int cut = (what == 10 && n < CONNS) || (what == 15 && n < x[1]) || ((what == 12 || what == 14) && (n < sizeof(File) || addr % 8));
         if (!m || cut) { stop_app(a, " zatrzymany: zły adres danych ", addr, 1, 1); return; }
     }
     if (what == 0) stop_app(a, " skończył z kodem ", x[0] & 255, 0, (x[0] & 255) != 0);
@@ -215,6 +259,11 @@ static void serve(App *a) {
         path[sizeof path - 1] = 0;
         x[0] = (u64)data_right(&a->reads, path);
     }
+    else if (what == 15) x[0] = (u64)host_right(a, m, n, x[2]);
+    else if (what == 16) x[0] = x[0] < a->host_count ? (u64)(i64)net_connect(me, a->hosts[x[0]].name, a->hosts[x[0]].port) : (u64)-1;
+    else if (what == 17) x[0] = n ? (u64)data_secret(a->name, x[1], m, n) : 0;
+    else if (what == 18) x[0] = n ? (u64)pipe_write(a, m, n) : 0;
+    else if (what == 19) x[0] = n ? (u64)pipe_read(a, m, n) : 0;
     else stop_app(a, " zatrzymany: nieznane wywołanie ", what, 0, 1);
 }
 
@@ -252,7 +301,17 @@ static u64 order_len;
 static int digit(u8 c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
 static int same(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 
+static void stop_quietly(App *a) { a->running = 0; a->pair = -1; a->again = 0; net_drop((int)(a - apps)); }
+static void name_app(App *a, const char *name, const char *more) {
+    u64 n = strlen(name), k = strlen(more);
+    memcpy(a->name, name, n); memcpy(a->name + n, more, k + 1);
+    a->base = SLOTS + (u64)(a - apps) * SLOT_SIZE;
+    a->port_count = a->host_count = a->reads.count = a->pipe_at = a->pipe_end = 0;
+    a->pair = -1; a->helper = 0;
+}
+
 // "start NAZWA port:80 read:/data/ PROGRAM", a program jest w zapisie szesnastkowym. Praw może nie być. Nowa wersja zajmuje miejsce starej.
+// Za programem, który łączy się z serwerem, stoi od razu drugi: ten od TLS.
 static int accepted;
 static void start_app(u8 *s, u64 n) {
     char name[32];
@@ -262,9 +321,21 @@ static void start_app(u8 *s, u64 n) {
     if (i == 0 || i == n || s[i] != ' ') return;
     u32 ports[8], count = 0;
     static Reads reads;
+    static Host hosts[HOSTS];
+    u32 host_count = 0;
     reads.count = 0;
     i++;
-    while (i + 5 < n && (!memcmp(s + i, "port:", 5) || !memcmp(s + i, "read:", 5))) {
+    while (i + 5 < n && (!memcmp(s + i, "port:", 5) || !memcmp(s + i, "read:", 5) || !memcmp(s + i, "host:", 5))) {
+        if (s[i] == 'h') {
+            Host h = { .port = 0 };
+            u64 k = 0;
+            for (i += 5; i < n && s[i] != ':' && s[i] != ' ' && k < sizeof h.name - 1; i++) h.name[k++] = (char)s[i];
+            if (i < n && s[i] == ':') for (i++; i < n && s[i] >= '0' && s[i] <= '9' && h.port < 65536; i++) h.port = h.port * 10 + (u32)(s[i] - '0');
+            if (host_count == HOSTS || !k || !h.port || h.port > 65535 || i >= n || s[i] != ' ') { put_text("soos: "); put_text(name); put_text(" chce się łączyć z za dużą liczbą serwerów albo źle podaje serwer, nic nie uruchamiam\n"); return; }
+            hosts[host_count++] = h;
+            i++;
+            continue;
+        }
         if (s[i] == 'r') {
             u64 from = i += 5;
             while (i < n && s[i] != ' ') i++;
@@ -277,20 +348,32 @@ static void start_app(u8 *s, u64 n) {
         if (count < 8) ports[count++] = port;
         i++;
     }
-    Image *m = (Image *)ORDER;
     for (; i + 1 < n; i += 2) ORDER[len++] = (u8)(digit(s[i]) << 4 | digit(s[i + 1]));
-    if (!image_ok(m, len)) { put_text("soos: "); put_text(name); put_text(" to nie jest program, nic nie uruchamiam\n"); return; }
-    App *to = 0;
-    for (int k = APPS - 1; k >= 0; k--) if (!apps[k].running) to = &apps[k];
-    for (int k = 0; k < APPS; k++) if (apps[k].running && same(apps[k].name, name)) to = &apps[k];
-    if (!to) { put_text("soos: działają już cztery programy, więcej się nie zmieści\n"); return; }
-    to->base = SLOTS + (u64)(to - apps) * SLOT_SIZE;
-    memcpy(to->name, name, sizeof name);
-    net_drop((int)(to - apps));
-    load_app(to, m);
+    u64 size = image_size(ORDER, len), second = size && size < len ? image_size(ORDER + size, len - size) : 0;
+    if (!size || size + second != len) { put_text("soos: "); put_text(name); put_text(" to nie jest program, nic nie uruchamiam\n"); return; }
+    App *to = 0, *tls = 0, *old = 0;
+    for (int k = 0; k < APPS; k++) if (apps[k].running && !apps[k].helper && same(apps[k].name, name)) old = &apps[k];
+    for (int k = APPS - 1; k >= 0; k--) if (!apps[k].running || (old && (&apps[k] == old || k == old->pair))) { tls = to; to = &apps[k]; }
+    if (!to || (second && !tls)) { put_text("soos: działają już cztery programy, a program z TLS liczy się jak dwa, więc więcej się nie zmieści\n"); return; }
+    if (old && old->pair >= 0) stop_quietly(&apps[old->pair]);
+    if (old) stop_quietly(old);
+    // Zepsuta wersja, która czeka na ponowne uruchomienie, nie może potem zająć miejsca nowej.
+    for (int k = 0; k < APPS; k++) if (!apps[k].running && same(apps[k].name, name)) apps[k].again = 0;
+    stop_quietly(to);
+    name_app(to, name, "");
+    if (second) {
+        stop_quietly(tls);
+        name_app(tls, name, " (tls)");
+        tls->helper = 1;
+        load_app(tls, ORDER + size);
+        to->pair = (int)(tls - apps); tls->pair = (int)(to - apps);
+    }
+    load_app(to, ORDER);
     memcpy(to->ports, ports, sizeof ports);
     to->port_count = count;
     to->reads = reads;
+    memcpy(to->hosts, hosts, sizeof hosts);
+    to->host_count = host_count;
     accepted = 1;
 }
 static void run_order(void) {

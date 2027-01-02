@@ -31,6 +31,7 @@ tools() {
     if [ ! -x .sowa/boot/app ] || [ -n "$(find boot -type f -newer .sowa/boot/app | head -1)" ]; then echo "Buduję jądro…"; quiet sh boot/build.sh; fi
     fresh tools/pack tools/pack libraries
     fresh tools/sign tools/sign libraries
+    fresh tls tls libraries
 }
 key() {
     if [ ! -f key/secret ]; then
@@ -43,6 +44,14 @@ key() {
 # data KATALOG: kopiuje do $W/data pliki, do których program dostaje prawo.
 data() {
     rm -rf $W/data
+    # Hasła: tylko te zmienne z .env, których ten program używa.
+    (umask 077; "$root/tools/pack/.sowa/app_rs" secrets $W/app.toml $W/app.env > $W/secrets 2> $W/log) || stop "$(cat $W/log)"
+    if [ -s $W/secrets ]; then
+        mkdir -p $W/data/.env
+        name=$(ls $W/app.package.agreed)
+        (umask 077; cp $W/secrets "$W/data/.env/$name")
+        echo "Z .env biorę: $(sed 's/=.*//' $W/secrets | tr '\n' ' ')"
+    fi
     rights=$(sed -n '/^read:/p' $W/app.package.agreed/*)
     [ -n "$rights" ] || return 0
     (set -f; cd "$1" && "$root/tools/pack/.sowa/app_rs" files $rights) > $W/files 2> $W/log || stop "$(cat $W/log)"
@@ -69,7 +78,12 @@ package() {
     rm -rf $W/app.package.agreed $W/app.signed
     cp "$1/sowa.toml" $W/app.toml; cp "$1/.sowa/app_rs" $W/app
     quiet tools/pack/.sowa/app_rs app $W/app.toml $W/app .sowa/boot/app key $W/app.package $2
-    [ -z "$2" ] || data "$1"
+    # Program, który łączy się z serwerem, ma obok siebie drugi, od TLS.
+    ! grep -q '^host:' $W/app.package.agreed/* || quiet tools/pack/.sowa/app_rs add $W/app.package tls/.sowa/app_rs .sowa/boot/app
+    if [ -n "$2" ]; then
+        [ ! -f "$1/.env" ] || (umask 077; cp "$1/.env" $W/app.env)
+        data "$1"
+    fi
     tools/sign/.sowa/app_rs key $W/app.package $W/app.signed
 }
 # Prawa, na które człowiek się zgodził i które serwer już zna.
@@ -77,6 +91,8 @@ agreed() { mkdir -p key/agreed; cp $W/app.package.agreed/* key/agreed/; }
 
 cd "$root"
 mkdir -p $W
+# Hasła nie zostają w katalogu roboczym, także po błędzie.
+trap 'rm -rf $W/secrets $W/app.env $W/data/.env' EXIT
 case $1 in
 image)
     [ $# = 3 ] || usage
@@ -84,8 +100,13 @@ image)
     tools; key
     fresh . sowa.toml src impl libraries
     package "$app" new
+    rm -f $W/system.img
+    # Obraz z hasłem może czytać tylko właściciel.
+    secret=; [ ! -d $W/data/.env ] || secret=1
+    [ -z "$secret" ] || umask 077
     quiet tools/pack/.sowa/app_rs disk .sowa/boot/kernel_uefi .sowa/app_rs key/public $W/system.img $W/app.signed $([ ! -d $W/data ] || echo $W/data/)
     rm -rf $W/data
+    [ -z "$secret" ] || echo "W obrazie jest hasło, więc czytać go możesz tylko ty."
     mv $W/system.img "$to"
     agreed
     echo "Gotowe: $3"
@@ -111,6 +132,7 @@ deploy)
     echo "$answer"
     case $answer in *Uruchamiam*) agreed ;; *) stop "nowa wersja nie działa, została poprzednia" ;; esac
     if grep -q '^read:' $W/app.package.agreed/*; then echo "Pliki i baza na serwerze są dalej te z obrazu. Nowe wgrasz tylko z nowym obrazem."; fi
+    if grep -q '_env *=' $W/app.toml; then echo "Hasła z .env też są dalej te z obrazu."; fi
     ;;
 web)
     [ $# = 2 ] || usage

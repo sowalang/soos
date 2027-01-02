@@ -21,11 +21,15 @@ int reads_add(Reads *r, const u8 *mask, u64 n) {
     r->mask[r->count++][n] = 0;
     return 1;
 }
+// Hasła programów: plik .env z projektu i katalog /.env na dysku.
+static int secret(const char *path) { const char *s = "/.env"; while (*s && *path == *s) path++, s++; return !*s && (!*path || *path == '/'); }
 static int allowed(const Reads *r, const char *path) {
+    if (secret(path)) return 0;
     for (u32 i = 0; i < r->count; i++) if (fits(r->mask[i], path)) return 1;
     return 0;
 }
 int data_right(const Reads *r, const char *path) {
+    if (secret(path)) return 0;
     if (allowed(r, path)) return 1;
     u64 n = strlen(path);
     if (n && path[n - 1] == '/') n--;
@@ -78,10 +82,7 @@ static const u8 *piece(u64 number, u32 n) {
     piece_at[k] = number + 1;
     return to;
 }
-i64 data_read(const Reads *r, u64 file, u64 at, u8 *to, u64 n) {
-    if (!table_read) read_table();
-    if (file >= count || !allowed(r, FILES[file].name)) return -1;
-    const File *f = &FILES[file];
+static i64 read_file(const File *f, u64 at, u8 *to, u64 n) {
     if (at >= f->size) return 0;
     if (n > f->size - at) n = f->size - at;
     u64 sectors, place = f->at * 512 + at, in = place % PIECE, number = place / PIECE;
@@ -92,4 +93,14 @@ i64 data_read(const Reads *r, u64 file, u64 at, u8 *to, u64 n) {
     if (n > PIECE - in) n = PIECE - in;
     memcpy(to, from + in, n);
     return (i64)n;
+}
+i64 data_read(const Reads *r, u64 file, u64 at, u8 *to, u64 n) {
+    if (!table_read) read_table();
+    return file < count && allowed(r, FILES[file].name) ? read_file(&FILES[file], at, to, n) : -1;
+}
+i64 data_secret(const char *program, u64 at, u8 *to, u64 n) {
+    if (!table_read) read_table();
+    u64 size = strlen(program) + 1;
+    for (u32 i = 0; i < count; i++) if (!memcmp(FILES[i].name, "/.env/", 6) && !memcmp(FILES[i].name + 6, program, size)) return read_file(&FILES[i], at, to, n);
+    return -1;
 }

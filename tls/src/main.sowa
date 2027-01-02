@@ -1,0 +1,4 @@
+desc Szyfruje połączenia drugiego programu. Działa obok niego w osobnej pamięci i sam nie ma żadnych praw, nawet do sieci.
+why tls.md#dwa-programy
+
+fn main(terminal: Terminal, clock: Clock, random: Random)

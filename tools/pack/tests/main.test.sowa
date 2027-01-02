@@ -114,3 +114,45 @@ fn write_many(folder: String, count: Int, files: Files) -> Int
   while done < count && files.write(folder + to_string(done), "x") is FileSaved
     done = done + 1
   return done
+
+test pack app prosi o zgodę na serwer, a deploy z tym samym serwerem już nie
+  files.write("sowa.toml", "[project]\nname = \"orders\"\n\n[resources]\ndb = { type = \"Tcp\", url = \"postgres://db.firma.pl:5432/a\", ca = \"ca.pem\" }\n") is FileSaved
+  files.write_bytes("app", small()) is FileSaved
+  files.write("key/next", "0\n") is FileSaved
+  package = image(small(), small()) as Bytes
+  run_main(args: ["app", "sowa.toml", "app", "app", "key", "out", "new"]).code == 0
+  files.read_bytes("out") == to_bytes("deploy orders 1 +host:db.firma.pl:5432 +read:/ca.pem\n") + package
+  files.read("out.agreed/orders") == "host:db.firma.pl:5432\nread:/ca.pem\n"
+  files.write("key/agreed/orders", "host:db.firma.pl:5432\nread:/ca.pem\n") is FileSaved
+  run_main(args: ["app", "sowa.toml", "app", "app", "key", "out"]).code == 0
+  files.read_bytes("out") == to_bytes("deploy orders 1 host:db.firma.pl:5432 read:/ca.pem\n") + package
+
+test pack add dopisuje drugi program za pierwszym
+  files.write_bytes("app", small()) is FileSaved
+  files.write("package", "deploy a 1\nobraz") is FileSaved
+  run_main(args: ["add", "package", "app", "app"]).code == 0
+  files.read_bytes("package") == to_bytes("deploy a 1\nobraz") + (image(small(), small()) as Bytes)
+  files.write("other", "to nie program") is FileSaved
+  bad = run_main(args: ["add", "package", "other", "app"])
+  bad.errors == "to nie jest program z sowa build na Apple Silicon\n"
+  bad.code == 1
+
+test pack secrets wypisuje hasła programu albo mówi, czego brakuje
+  files.write("sowa.toml", "[resources]\ndb = { type = \"Tcp\", login_env = \"LOGIN\" }\n") is FileSaved
+  files.write(".env", "OTHER=1\nLOGIN=jan:a\n") is FileSaved
+  run_main(args: ["secrets", "sowa.toml", ".env"]).output == "LOGIN=jan:a\n"
+  missing = run_main(args: ["secrets", "sowa.toml", "nie-ma"])
+  missing.errors == "w .env brakuje LOGIN\n"
+  missing.output == ""
+  missing.code == 1
+
+test pack disk bierze z ukrytych katalogów tylko hasła
+  key = to_hex(with_zeros(bytes([7]), 56))
+  files.write_bytes("kernel", small()) is FileSaved
+  files.write("key", key + "\n") is FileSaved
+  files.write("one", "raz") is FileSaved
+  for path in [".env/orders", ".git/config", "ca.pem"]
+    files.write(".work/data/" + path, "treść " + path) is FileSaved
+  run_main(args: ["disk", "kernel", "kernel", "key", "out", "one", ".work/data/"]).code == 0
+  stored = [StoredFile(path: "/.env/orders", content: to_bytes("treść .env/orders")), StoredFile(path: "/ca.pem", content: to_bytes("treść ca.pem"))]
+  files.read_bytes("out") == disk_with_data(System(kernel: small(), soos: small(), key: key, packages: [to_bytes("raz")]), stored)

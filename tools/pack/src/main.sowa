@@ -2,4 +2,4 @@ desc Robi z programów w Sowie paczki i obraz dysku dla soos.
 why image.md#obraz-programu
 
 fn main(terminal: Terminal, files: Files)
-  desc Argumenty: PROGRAM BIBLIOTEKA WYNIK i polecenie, np. deploy shop 1 +port:443, albo app SOWA.TOML PROGRAM BIBLIOTEKA KLUCZ WYNIK, albo files PRAWO..., albo disk JĄDRO SOOS KLUCZ WYNIK PACZKA... [KATALOG/ z danymi]
+  desc Argumenty: PROGRAM BIBLIOTEKA WYNIK i polecenie, np. deploy shop 1 +port:443, albo app SOWA.TOML PROGRAM BIBLIOTEKA KLUCZ WYNIK, albo files PRAWO..., albo secrets SOWA.TOML .ENV, albo add PACZKA PROGRAM BIBLIOTEKA, albo disk JĄDRO SOOS KLUCZ WYNIK PACZKA... [KATALOG/ z danymi]

@@ -94,9 +94,12 @@ static void make_image(void) {
     memset(image, 0, sizeof image);
     image_files = rnd() % 60;
     for (u32 i = 0; i < image_files; i++) {
-        static const char *folders[] = { "/", "/data/", "/data/in/", "/data.old/", "/web/a/b/", "/data-x/" };
-        snprintf(f[i].name, FILE_NAME, "%s%c%u.%s", folders[rnd() % 6], 'a' + rnd() % 3, i, rnd() % 2 ? "csv" : "txt");
+        static const char *folders[] = { "/", "/data/", "/data/in/", "/data.old/", "/web/a/b/", "/data-x/", "/.env/", "/.env.old/" };
+        snprintf(f[i].name, FILE_NAME, "%s%c%u.%s", folders[rnd() % 8], 'a' + rnd() % 3, i, rnd() % 2 ? "csv" : "txt");
     }
+    // Hasła dwóch programów o podobnych nazwach i plik .env z projektu.
+    static const char *secrets[] = { "/.env/site", "/.env/site2", "/.env" };
+    for (u32 i = 0; i < 3 && i < image_files; i++) if (rnd() % 2) snprintf(f[i].name, FILE_NAME, "%s", secrets[i]);
     qsort(f, image_files, sizeof(File), by_name);
     u64 at = (image_files * sizeof(File) + 511) / 512;
     for (u32 i = 0; i < image_files; i++) {
@@ -108,7 +111,25 @@ static void make_image(void) {
     }
     image_sectors = at;
 }
-static u64 read_bytes, folders_seen;
+static u64 read_bytes, folders_seen, secrets_read;
+// Hasła dostaje tylko ich program, w całości i tylko swoje.
+static void passwords(void) {
+    static const char *programs[] = { "site", "site2", "sit", "site3", "s" };
+    for (u32 p = 0; p < 5; p++) {
+        char name[40];
+        snprintf(name, sizeof name, "/.env/%s", programs[p]);
+        u32 i = 0;
+        while (i < image_files && strcmp(((File *)image)[i].name, name)) i++;
+        static u8 to[100000];
+        u64 n = 0;
+        i64 k;
+        while ((k = data_secret(programs[p], n, to + n, 1 + rnd() % 4096)) > 0) n += (u64)k;
+        if (i == image_files) { if (k != -1 || n) bad("hasła, których nie ma", name, ""); continue; }
+        if (k || n != ((File *)image)[i].size) bad("hasła mają inną długość", name, "");
+        for (u64 b = 0; b < n; b++) if (to[b] != content(i, b)) bad("hasła mają inną treść", name, "");
+        secrets_read++;
+    }
+}
 // Przechodzi katalog razem z podkatalogami i zwraca liczbę plików.
 static u32 walk(const char *path) {
     u32 n = 0;
@@ -138,13 +159,14 @@ static void files(void) {
         memset(piece_at, 0, sizeof piece_at);
         count = 0; table_read = 0; listed = 0; loaded = 0;
         rights.count = 0;
-        static const char *some[] = { "/", "/data/", "/data/*.csv", "/*", "/data/in/b*", "/web/", "/data-x/a1.txt", "/*/*.txt" };
-        for (u32 i = rnd() % 3 + 1; i; i--) { const char *m = some[rnd() % 8]; if (!reads_add(&rights, (const u8 *)m, strlen(m))) bad("nie przyjął maski", m, ""); }
+        static const char *some[] = { "/", "/data/", "/data/*.csv", "/*", "/data/in/b*", "/web/", "/data-x/a1.txt", "/*/*.txt", "/.env/", "/.env/site", "/.env", "/.env/*" };
+        for (u32 i = rnd() % 3 + 1; i; i--) { const char *m = some[rnd() % 12]; if (!reads_add(&rights, (const u8 *)m, strlen(m))) bad("nie przyjął maski", m, ""); }
         u32 may = 0;
         for (u32 i = 0; i < image_files; i++) {
             const File *f = &((File *)image)[i];
             int ok = 0;
             for (u32 k = 0; k < rights.count; k++) ok |= slow(rights.mask[k], f->name, 0);
+            if (!strcmp(f->name, "/.env") || !strncmp(f->name, "/.env/", 6)) ok = 0;
             may += (u32)ok;
             int fd = open(f->name + rnd() % 2, 0);
             if ((fd >= 0) != ok) bad("prawo i otwarcie się różnią", f->name, rights.mask[0]);
@@ -162,6 +184,8 @@ static void files(void) {
             read_bytes += n;
         }
         if (walk(rnd() % 2 ? "." : "/") != may) bad("katalogi nie mają wszystkich plików", rights.mask[0], "");
+        passwords();
+        if (data_right(&rights, "/.env") || data_right(&rights, "/.env/") || data_right(&rights, "/.env/site")) bad("prawo do haseł", rights.mask[0], "");
         char to[1024];
         if (!realpath("data/../web//./..", to) || strcmp(to, "/")) bad("realpath", to, "");
     }
@@ -170,6 +194,6 @@ static void files(void) {
         random_path(p, "ab./", 4);
         if (realpath(p + rnd() % 2, to) && (to[0] != '/' || strstr(to, "//") || strstr(to, "/./") || strstr(to, "/../"))) bad("zła pełna ścieżka", p, to);
     }
-    printf("pliki: %lu bajtów, %lu katalogów\n", read_bytes, folders_seen);
+    printf("pliki: %lu bajtów, %lu katalogów, %lu razy hasła\n", read_bytes, folders_seen, secrets_read);
 }
 int main(void) { masks(); files(); }

@@ -7,9 +7,10 @@ type Path = String(matches(value, "^/[a-z0-9/_-]*$"))
 type Mask = String(len(value) <= 200 && matches(value, "^/[a-zA-Z0-9._/*-]*$") && not contains(value, "/.") && not contains(value, "//"))
   desc Plik, np. /shop.db, cały katalog, np. /data/, albo maska, np. /data/*.csv. Gwiazdka nie przechodzi do podkatalogów.
   why updates.md#które-pliki-czyta-program
-type HostName = String(matches(value, "^[a-z0-9][a-z0-9.-]*$"))
-type Right = Port(number: PortNumber) | Folder(path: Path) | Read(path: Mask) | Host(name: HostName)
-  desc Jedno prawo programu: port, na którym słucha, katalog, pliki, które tylko czyta, albo serwer, z którym się łączy.
+type HostName = String(len(value) <= 253 && matches(value, "^[a-z0-9][a-z0-9.-]*$"))
+type Right = Port(number: PortNumber) | Folder(path: Path) | Read(path: Mask) | Host(name: HostName) | HostPort(name: HostName, port: PortNumber)
+  desc Jedno prawo programu: port, na którym słucha, katalog, pliki, które tylko czyta, albo serwer, z którym się łączy. Host to port 443.
+  why updates.md#z-jakim-serwerem-program-się-łączy
 type Version = Int(value >= 1)
 
 type Release

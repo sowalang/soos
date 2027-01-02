@@ -35,8 +35,8 @@ fn read_deploy(app: AppName, words: List<String>, code: Bytes) -> Order | BadOrd
     if len(parts) == 2
       agreed = agreed + [right]
     i = i + 1
-  // Tyle masek na program pamięta jądro (boot/data.h).
-  if len(rights.filter(r => is_read(r))) > 8
+  // Tyle masek i serwerów na program pamięta jądro (boot/data.h i boot/kernel.c).
+  if len(rights.filter(r => is_read(r))) > 8 || len(rights.filter(r => is_host(r))) > 8
     return BadOrder
   return Deploy(package: Package(release: Release(app: app, version: version, rights: rights), agreed: agreed, code: code))
 
@@ -45,8 +45,13 @@ fn is_read(right: Right) -> Bool
     Read => return true
     _ => return false
 
+fn is_host(right: Right) -> Bool
+  return right is Host || right is HostPort
+
 fn read_right(text: String) -> Right | BadOrder
   parts = split(text, ":")
+  if len(parts) == 3 && at(parts, 0) == "host"
+    return read_host(at(parts, 1), at(parts, 2))
   if len(parts) != 2
     return BadOrder
   rest = at(parts, 1)
@@ -66,12 +71,21 @@ fn read_right(text: String) -> Right | BadOrder
       return Host(name: name)
     _ => return BadOrder
 
+fn read_host(text: String, port_text: String) -> Right | BadOrder
+  name = text as HostName or return BadOrder
+  number = parse_int(port_text) as Int or return BadOrder
+  port = number as PortNumber or return BadOrder
+  if port == 443
+    return Host(name: name)
+  return HostPort(name: name, port: port)
+
 fn right_text(right: Right) -> String
   match right
     Port p => return "słucha na porcie " + to_string(p.number)
     Folder f => return "czyta i zapisuje w " + f.path
     Read r => return read_text(r.path)
     Host h => return "łączy się z " + h.name
+    HostPort h => return "łączy się z " + h.name + " na porcie " + to_string(h.port)
 
 fn read_text(path: Mask) -> String
   if path == "/"

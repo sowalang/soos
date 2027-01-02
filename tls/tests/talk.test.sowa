@@ -1,0 +1,103 @@
+// Nagrania z testów sotls: serwer TLS 1.3 napisany osobno w Pythonie, na pakiecie `cryptography`.
+
+fn server_bytes(name: String) -> String
+  desc Wszystko, co wysłał serwer, w base64. Klient z testów ma stałą losowość, więc te same bajty pasują za każdym razem.
+  match name
+    "dobre" => return "FgMDAJsCAACXAwNaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWiA8Gx+SkyADfYq2+FDLdZi3Pk8aqKhZN6uv6R0iYJ3y9xMDAABPACsAAgMEADMARQAXAEEEPteijsZI7c5dW34lL2sqr7tEg1EUoks8qo9xD2SZO8JXEaNM3JIpCAtjnwmXf+t8qR7M4WSb/qithccrIGrefhQDAwABARcDAwG4PC2z0pSibo54TKps+vEXqz+nTtyw7X6wV++tPyIvkc5kBw67/GfXgKYrNG+RSOOLFixWoVGe5YcIYot2PYMSOPwhiDTAq137sS8Ws/Oba2ZD8h8yHFI5EsydjE9c2cW/CktHNiNT2QRsnci3j49Fa9YImj8lIwtm1LJFKJ6TqFhVGQrfp7+sdiWBcTuiPluSR81Rinj/JVoKfjChphofTgx9XbKEOkiJtQIc8Csi2a1a69KSH2mcdemtm84m9yC21ra8TW6v38YdQgP2V5/lU/TtvPJlOhFpMN8FQ2pcSRXu9UWqvRdypDtWWssn1HJAgFynJSa3b3Ho3aQxK3OBxCMdzcV1cXdSSzp9tldtpyCvANLRVdtF8bKYowjzOpw5R9p14nIJ47m2+RQxpkMKnr6nLixwccXvnsLV3U6kn2DOvjJ2UZitdwpexCV9C4ALQbD0nkEtzIuCfNulA8/KzHXWMRBWapa+Iv8UxI5L4n+m6QyHEJrQdgQqWXod5LgSCFQTqBmpvy16VP9UmtUznKyNcYxACJIzr4JBDpvKdNorDl/H7o6ERgCt/zn/DfSV1T1eBWaowYIXAwMAHZ758PoIWTYslgLyuYi7HTQQU69TFEYY06n66IBFFwMDABOCgl6Mio9iwMiRiczzNIOOKUcG"
+    "bez danych" => return "FgMDAJsCAACXAwNaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWiA8Gx+SkyADfYq2+FDLdZi3Pk8aqKhZN6uv6R0iYJ3y9xMDAABPACsAAgMEADMARQAXAEEEPteijsZI7c5dW34lL2sqr7tEg1EUoks8qo9xD2SZO8JXEaNM3JIpCAtjnwmXf+t8qR7M4WSb/qithccrIGrefhQDAwABARcDAwG4PC2z0pSibo54TKps+vEXqz+nTtyw7X6wV++tPyIvkc5kBw67/GfXgKYrNG+RSOOLFixWoVGe5YcIYot2PYMSOPwhiDTAq137sS8Ws/Oba2ZD8h8yHFI5EsydjE9c2cW/CktHNiNT2QRsnci3j49Fa9YImj8lIwtm1LJFKJ6TqFhVGQrfp7+sdiWBcTuiPluSR81Rinj/JVoKfjChphofTgx9XbKEOkiJtQIc8Csi2a1a69KSH2mcdemtm84m9yC21ra8TW6v38YdQgP2V5/lU/TtvPJlOhFpMN8FQ2pcSRXu9UWqvRdypDtWWssn1HJAgFynJSa3b3Ho3aQxK3OBxCMdzcV1cXdSSzp9tldtpyCvANLRVdtF8bKYowjzOpw5R9p14nIJ47m2+RQxpkMKnr6nLixwccXvnsLV3U6kn2DOvjJ2UZitdwpexCV9C4ALQbD0nkEtzIuCfNulA8/KzHXWMRBWapa+Iv8UxI5L4n+m6QyHEJrQdgQqWXod5LgSCFQTqBmpvy16VP9UmtUznKyNcYxACJIzr4JBDpvKdNorDl/H7o6ERgCt/zn/DfSV1T1eBWaowYI="
+    "zmieniony bajt danych" => return "FgMDAJsCAACXAwNaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWiA8Gx+SkyADfYq2+FDLdZi3Pk8aqKhZN6uv6R0iYJ3y9xMDAABPACsAAgMEADMARQAXAEEEPteijsZI7c5dW34lL2sqr7tEg1EUoks8qo9xD2SZO8JXEaNM3JIpCAtjnwmXf+t8qR7M4WSb/qithccrIGrefhQDAwABARcDAwG4PC2z0pSibo54TKps+vEXqz+nTtyw7X6wV++tPyIvkc5kBw67/GfXgKYrNG+RSOOLFixWoVGe5YcIYot2PYMSOPwhiDTAq137sS8Ws/Oba2ZD8h8yHFI5EsydjE9c2cW/CktHNiNT2QRsnci3j49Fa9YImj8lIwtm1LJFKJ6TqFhVGQrfp7+sdiWBcTuiPluSR81Rinj/JVoKfjChphofTgx9XbKEOkiJtQIc8Csi2a1a69KSH2mcdemtm84m9yC21ra8TW6v38YdQgP2V5/lU/TtvPJlOhFpMN8FQ2pcSRXu9UWqvRdypDtWWssn1HJAgFynJSa3b3Ho3aQxK3OBxCMdzcV1cXdSSzp9tldtpyCvANLRVdtF8bKYowjzOpw5R9p14nIJ47m2+RQxpkMKnr6nLixwccXvnsLV3U6kn2DOvjJ2UZitdwpexCV9C4ALQbD0nkEtzIuCfNulA8/KzHXWMRBWapa+Iv8UxI5L4n+m6QyHEJrQdgQqWXod5LgSCFQTqBmpvy16VP9UmtUznKyNcYxACJIzr4JBDpvKdNorDl/H7o6ERgCt/zn/DfSV1T1eBWaowYIXAwMAHZ758PsIWTYslgLyuYi7HTQQU69TFEYY06n66IBF"
+    "alarm 80 na powitanie" => return "FQMDAAICUA=="
+    "TLS 1.2 bez rozszerzeń" => return "FgMDACoCAAAmAwMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADALwA="
+    _ => return ""
+
+fn server_certificate() -> String
+  desc Certyfikat tego serwera w DER, szesnastkowo. Jest na nazwę localhost.
+  return "3082011d3081c5a003020102020107300a06082a8648ce3d040302300c310a300806035504030c0178301e170d3236303130313030303030305a170d3336303130313030303030305a300c310a300806035504030c01783059301306072a8648ce3d020106082a8648ce3d030107034200046ab8fe42069577e124b4ad2686c7353eef6aa693c21f1e2d730f4afaf7248c1bf387cfae8f4b752f27758ef3a0632d6d436a8dbcbc4233e16c9050b1eabfcf6aa318301630140603551d11040d300b82096c6f63616c686f7374300a06082a8648ce3d040302034700304402203b29a9ae0f6c0ea0e40910231d220fc93d81b0d36431f605ebac6d38562697a1022068695150e8706bd562761b72662edbb06aa1f69e417bde3c131d080c4628acf7"
+
+fn test_open(host: String, certificates: String, clock: Clock) -> sotls.Turn | Failed
+  desc Początek połączenia zawsze z tą samą losowością. W programie byłby to poważny błąd.
+  return opened(host, certificates, clock.utc(), "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz234567")
+
+fn header(answer: sotls.Turn | Failed) -> String
+  desc Pierwszy wiersz odpowiedzi, bez końca wiersza.
+  bytes_of = to_wire(answer)
+  var until = 0
+  while at(bytes_of, until) != 10
+    until = until + 1
+  return to_text(slice(bytes_of, 0, until)) as String or "nie tekst"
+
+fn talk(name: String, host: String, clock: Clock) -> sotls.Turn | Failed
+  desc Połączenie z `host`, do którego przyszło całe nagranie `name`.
+  input = crypto.from_base64(server_bytes(name)) as Bytes or bytes([])
+  return went((try test_open(host, server_certificate(), clock)).client, "recv", input)
+
+test Połączenie przechodzi od powitania do danych
+  start = test_open("localhost", server_certificate(), clock)
+  header(start) == "0 214 0"
+  header(talk("bez danych", "localhost", clock)) == "1 64 0"
+  all = to_wire(talk("dobre", "localhost", clock))
+  // Serwer skończył mówić, więc stan to 2, a dane stoją za bajtami do wysłania.
+  slice(all, 0, 8) == to_bytes("2 64 12\n")
+  slice(all, 72, len(all)) == to_bytes("dzień dobry")
+
+test Gotowe połączenie szyfruje dane programu
+  ready = (try talk("bez danych", "localhost", clock)).client
+  sent = went(ready, "send", to_bytes("select 1"))
+  header(sent) == "1 30 0"
+  not contains(to_hex(to_wire(sent)), to_hex(to_bytes("select 1")))
+
+test Przed sprawdzeniem serwera nic nie da się wysłać
+  start = (try test_open("localhost", server_certificate(), clock)).client
+  to_wire(went(start, "send", to_bytes("hasło"))) == to_bytes("3 0 0 połączenie nie jest jeszcze gotowe\n")
+
+fn reason(name: String, host: String, clock: Clock) -> String
+  desc Powód, z jakim skończyło się połączenie z `host` po nagraniu `name`.
+  // Nazwa serwera jest częścią uzgadniania, więc nagranie pasuje tylko do localhost.
+  example reason("dobre", "db.firma.pl", clock) == "3 0 0 ktoś zmienił dane po drodze"
+  example reason("zmieniony bajt danych", "localhost", clock) == "3 0 0 ktoś zmienił dane po drodze"
+  example reason("TLS 1.2 bez rozszerzeń", "localhost", clock) == "3 0 0 serwer nie ma TLS 1.3"
+  example reason("alarm 80 na powitanie", "localhost", clock) == "3 0 0 serwer przerwał połączenie, alarm 80"
+  return header(talk(name, host, clock))
+
+test Zaufany jest tylko certyfikat z pytania
+  other = test_open("localhost", "3003020101", clock)
+  header(other) == "3 0 0 plik ca nie ma żadnego certyfikatu, który da się przyjąć"
+  // Zepsuty obok dobrego niczego nie psuje.
+  header(test_open("localhost", "3003020101," + server_certificate(), clock)) == "0 214 0"
+  for strange in ["", ",", "30", "zz", server_certificate() + ",zz", server_certificate() + "0"]
+    test_open("localhost", strange, clock) is Failed
+
+test Zła nazwa serwera to powód, a nie połączenie
+  for host in ["", "DB", "a\nb", "::1", "-db"]
+    header(test_open(host, server_certificate(), clock)) == "3 0 0 nazwa serwera ma być małymi literami albo adresem IPv4"
+
+fn replies(questions: List<String>, clock: Clock) -> List<Bytes>
+  desc Odpowiedzi na pytania zadane po kolei, zawsze z tą samą losowością.
+  var clients = empty_map()
+  var all = []
+  for question in questions
+    reply = replied(clients, question, clock.utc(), "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz234567")
+    clients = reply.clients
+    all = all + [reply.wire]
+  return all
+
+test Dwa połączenia naraz sobie nie przeszkadzają, a błąd kończy tylko to, w którym był
+  good = to_hex(crypto.from_base64(server_bytes("bez danych")) as Bytes or bytes([]))
+  open = " localhost " + server_certificate()
+  all = replies(["open 1" + open, "open 2" + open, "recv 1 " + good, "send 2 00", "recv 1", "recv 2 " + good, "close 1", "send 1 00"], clock)
+  start = to_wire(test_open("localhost", server_certificate(), clock))
+  done = to_wire(talk("bez danych", "localhost", clock))
+  at(all, 0) == start
+  at(all, 1) == start
+  at(all, 2) == done
+  at(all, 3) == to_bytes("3 0 0 połączenie nie jest jeszcze gotowe\n")
+  at(all, 4) == to_bytes("1 0 0\n")
+  at(all, 5) == to_bytes("3 0 0 nie ma takiego połączenia\n")
+  at(all, 6) == to_bytes("3 0 0 nie ma już tego połączenia\n")
+  at(all, 7) == to_bytes("3 0 0 nie ma takiego połączenia\n")
+
+test Odebrane bajty mogą być w kilku pytaniach
+  good = to_hex(crypto.from_base64(server_bytes("dobre")) as Bytes or bytes([]))
+  all = replies(["open a localhost " + server_certificate(), "recv a 1603", "recv a " + drop_prefix(good, "1603")], clock)
+  at(all, 1) == to_bytes("0 0 0\n")
+  at(all, 2) == to_wire(talk("dobre", "localhost", clock))
