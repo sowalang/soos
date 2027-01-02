@@ -10,7 +10,7 @@ Prawo, którego serwer jeszcze nie zna, dostaje w poleceniu znak `+`. Człowiek 
 
 ## Serwer, z którym łączy się program
 
-Z adresu zasobu `Tcp` powstaje prawo do jednego serwera i jednego portu, np. `host:db.firma.pl:5432`. Z żadnym innym jądro programu nie połączy.
+Z adresu zasobu `Tcp` powstaje prawo do jednego serwera i jednego portu, np. `host:db.webid.pl:5432`. Z żadnym innym jądro programu nie połączy.
 
 - **`ca` jest konieczne.** soos nie ma listy urzędów certyfikacji, więc plik z certyfikatem daje projekt, np. `ca = "certs/ca.pem"`. Program dostaje prawo do jego czytania.
 - **Nazwa ma być małymi literami, bez podkreślnika, albo być adresem IPv4.** `localhost` odpada, bo na soos nie ma innych serwerów.

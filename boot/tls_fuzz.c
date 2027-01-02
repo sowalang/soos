@@ -52,7 +52,7 @@ static void line(char *s) {
     if (!strcmp(what, "open")) {
         if (k >= 0) bad("dwa razy to samo połączenie");
         if (free_k < 0) bad("program nie zamyka połączeń");
-        if (!rest || strcmp(rest, "db.firma.pl 30820102ff,00")) bad("inne pytanie open");
+        if (!rest || strcmp(rest, "db.webid.pl 30820102ff,00")) bad("inne pytanie open");
         k = free_k;
         peers[k].id = id; peers[k].alive = 1; peers[k].ready = 0;
         sent_n[k] = given_n[k] = 0;
@@ -134,7 +134,7 @@ static void session(Net *net) {
     net->room = rnd() % 10 ? sizeof net->b : rnd() % 3000;
     Object *s = tls_new(0, 1, 0);
     tls_io(s, take, give); tls_wire(s, net);
-    if (tls_host(s, (const u8 *)"db.firma.pl", 11)) bad("nie przyjął nazwy");
+    if (tls_host(s, (const u8 *)"db.webid.pl", 11)) bad("nie przyjął nazwy");
     if (tls_shake(s) != ASKS || tls_shake(s) != ASKS) bad("zaczyna bez zaufanych certyfikatów");
     Object *trust, *error = 0, *all[2];
     tls_peer(s, &trust);

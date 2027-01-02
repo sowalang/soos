@@ -67,10 +67,10 @@ Baza stoi na innym serwerze, a program pyta ją przez TLS 1.3:
 
 ```toml
 [resources]
-db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep?statement_timeout=5s", login_env = "DB_LOGIN", ca = "certs/ca.pem", only = ["postgres"] }
+db = { type = "Tcp", url = "postgres://db.webid.pl:5432/sklep?statement_timeout=5s", login_env = "DB_LOGIN", ca = "certs/ca.pem", only = ["postgres"] }
 ```
 
-Przed podpisem widzisz nowe prawo, np. `+host:db.firma.pl:5432`. Z innym serwerem ani portem program się nie połączy, bo pilnuje tego jądro. Login stoi w pliku `.env` obok `sowa.toml` i trafia [tylko do obrazu](tools/pack/docs/data.md#hasła), a nigdy do paczki.
+Przed podpisem widzisz nowe prawo, np. `+host:db.webid.pl:5432`. Z innym serwerem ani portem program się nie połączy, bo pilnuje tego jądro. Login stoi w pliku `.env` obok `sowa.toml` i trafia [tylko do obrazu](tools/pack/docs/data.md#hasła), a nigdy do paczki.
 
 **To, że program tylko czyta, zapewnia baza.** Daj mu użytkownika z samym `select`. Gotowy przykład z takim użytkownikiem jest w [examples/orders](examples/orders/README.md).
 

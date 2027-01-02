@@ -23,10 +23,10 @@ test Praw do czytania może być najwyżej osiem
   read_order(to_bytes(eight + " +read:/i\nx")) == BadOrder
 
 test Prawo do łączenia się wskazuje serwer i port, a bez portu chodzi o 443
-  order = read_order(to_bytes("deploy shop 1 host:bank.pl +host:db.firma.pl:5432 host:10.0.0.5:1 host:a.pl:443\nx")) as Deploy
-  order.package.agreed == [HostPort(name: "db.firma.pl", port: 5432)]
-  order.package.release.rights == [Host(name: "bank.pl"), HostPort(name: "db.firma.pl", port: 5432), HostPort(name: "10.0.0.5", port: 1), Host(name: "a.pl")]
-  order.package.release.rights.map(r => right_text(r)) == ["łączy się z bank.pl", "łączy się z db.firma.pl na porcie 5432", "łączy się z 10.0.0.5 na porcie 1", "łączy się z a.pl"]
+  order = read_order(to_bytes("deploy shop 1 host:bank.pl +host:db.webid.pl:5432 host:10.0.0.5:1 host:a.pl:443\nx")) as Deploy
+  order.package.agreed == [HostPort(name: "db.webid.pl", port: 5432)]
+  order.package.release.rights == [Host(name: "bank.pl"), HostPort(name: "db.webid.pl", port: 5432), HostPort(name: "10.0.0.5", port: 1), Host(name: "a.pl")]
+  order.package.release.rights.map(r => right_text(r)) == ["łączy się z bank.pl", "łączy się z db.webid.pl na porcie 5432", "łączy się z 10.0.0.5 na porcie 1", "łączy się z a.pl"]
 
 test Zły port albo nazwa serwera nie jest prawem
   for right in ["host:", "host::5432", "host:a.pl:", "host:a.pl:0", "host:a.pl:65536", "host:a.pl:x", "host:a.pl:1:2", "host:A.pl:1", "host:-a:1", "host:*.pl:443", "host:a_b:1", "port:80:81", "read:/a:1"]

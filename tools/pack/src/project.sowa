@@ -2,7 +2,7 @@ desc Czyta sowa.toml programu i układa z niego polecenie dla soos.
 why project.md#polecenie-z-sowatoml
 
 type Project
-  desc Nazwa programu i prawa, których potrzebuje, np. port:80, read:/data/ albo host:db.firma.pl:5432.
+  desc Nazwa programu i prawa, których potrzebuje, np. port:80, read:/data/ albo host:db.webid.pl:5432.
 
   name: String
   rights: List<String>

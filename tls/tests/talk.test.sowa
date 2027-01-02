@@ -53,7 +53,7 @@ test Przed sprawdzeniem serwera nic nie da się wysłać
 fn reason(name: String, host: String, clock: Clock) -> String
   desc Powód, z jakim skończyło się połączenie z `host` po nagraniu `name`.
   // Nazwa serwera jest częścią uzgadniania, więc nagranie pasuje tylko do localhost.
-  example reason("dobre", "db.firma.pl", clock) == "3 0 0 ktoś zmienił dane po drodze"
+  example reason("dobre", "db.webid.pl", clock) == "3 0 0 ktoś zmienił dane po drodze"
   example reason("zmieniony bajt danych", "localhost", clock) == "3 0 0 ktoś zmienił dane po drodze"
   example reason("TLS 1.2 bez rozszerzeń", "localhost", clock) == "3 0 0 serwer nie ma TLS 1.3"
   example reason("alarm 80 na powitanie", "localhost", clock) == "3 0 0 serwer przerwał połączenie, alarm 80"
