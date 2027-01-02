@@ -173,7 +173,7 @@ static u32 dial(const char *name, int how, int knock) {
 }
 static int outgoing(void) {
     static const struct { const char *name; u32 peer, arp; int how, knock; u32 why, dns; } cases[] = {
-        { "db.firma.pl", FAR, GATE, 0, 1, 1, 1 }, { "db.firma.pl", FAR, GATE, 0, 2, 2, 1 }, { "db.firma.pl", FAR, GATE, 0, 0, 2, 1 }, { "nie.ma", FAR, GATE, 1, 0, 3, 1 },
+        { "db.webid.pl", FAR, GATE, 0, 1, 1, 1 }, { "db.webid.pl", FAR, GATE, 0, 2, 2, 1 }, { "db.webid.pl", FAR, GATE, 0, 0, 2, 1 }, { "nie.ma", FAR, GATE, 1, 0, 3, 1 },
         { "milczy.pl", FAR, GATE, 2, 0, 2, 4 }, { "93.184.216.34", FAR, GATE, 0, 1, 1, 0 }, { "10.0.0.9", CLIENT, CLIENT, 0, 1, 1, 0 },
     };
     for (u32 i = 0; i < sizeof cases / sizeof *cases; i++) {
@@ -184,7 +184,7 @@ static int outgoing(void) {
     }
     // Zła odpowiedź: obcy numer, port, pytanie, samo pytanie zamiast odpowiedzi albo adres 127.0.0.1. Serwer odmawia, więc powód 1 znaczyłby, że program się z nim połączył.
     peer = FAR;
-    for (int i = 0; i < 200; i++) { clock_now += 120000; u32 why = dial("db.firma.pl", 3, 1); if (why != 2 && why != 3) { printf("przyjęta zła odpowiedź DNS: powód %u\n", why); return 0; } }
+    for (int i = 0; i < 200; i++) { clock_now += 120000; u32 why = dial("db.webid.pl", 3, 1); if (why != 2 && why != 3) { printf("przyjęta zła odpowiedź DNS: powód %u\n", why); return 0; } }
     static const char *bad[] = { "", ".", "a..b", "a.", "127.0.0.1", "0.0.0.0", "224.0.0.1", "10.0.0.2", "10.0.0.256", "1.2.3", "7",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pl" };
     for (u32 i = 0; i < sizeof bad / sizeof *bad; i++) if (net_connect(1, bad[i], 1) != -1) { printf("przyjęta nazwa %s\n", bad[i]); return 0; }
@@ -201,7 +201,7 @@ static void strangers(u32 rounds) {
     u8 f[1514];
     for (u32 i = 0; i < rounds; i++) {
         clock_now += rnd() % 8 == 0 ? rnd() % 1500 : 1;
-        if (rnd() % 12 == 0) net_connect(1, rnd() % 3 ? "db.firma.pl" : "10.0.0.9", 1 + rnd() % 3);
+        if (rnd() % 12 == 0) net_connect(1, rnd() % 3 ? "db.webid.pl" : "10.0.0.9", 1 + rnd() % 3);
         peer = rnd() % 3 ? FAR : CLIENT;
         net_tick(); net_flush();
         answer(rnd() % 3 * 40, (int)(rnd() % 8 ? 0 : 1 + rnd() % 3));
@@ -250,7 +250,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 60; i++) {
         u32 loss = (u32)i % 4 * 8, w = i % 3 == 2 ? 3000 : 0, n = i < 4 ? (u32)i : rnd() % 300000;
         peer = i % 2 ? FAR : CLIENT;
-        if (!echo(n, loss, w, i % 2 ? "db.firma.pl" : "10.0.0.9")) { printf("nieudane połączenie z programu: próba %d, %u B, strata %u%%\n", i, n, loss); return 1; }
+        if (!echo(n, loss, w, i % 2 ? "db.webid.pl" : "10.0.0.9")) { printf("nieudane połączenie z programu: próba %d, %u B, strata %u%%\n", i, n, loss); return 1; }
     }
     strangers(rounds / 2);
     puts("połączenia z programu: dobrze");

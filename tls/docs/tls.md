@@ -20,7 +20,7 @@ Pytanie to jeden wiersz, a bajty są w nim szesnastkowo:
 
 | Pytanie | Znaczenie |
 |---|---|
-| `open 1 db.firma.pl 3082…,3082…` | zacznij połączenie 1 z tym serwerem i ufaj tym certyfikatom (DER) |
+| `open 1 db.webid.pl 3082…,3082…` | zacznij połączenie 1 z tym serwerem i ufaj tym certyfikatom (DER) |
 | `recv 1 1603…` | te bajty przyszły od serwera |
 | `send 1 51…` | zaszyfruj te dane programu |
 | `close 1` | zapomnij połączenie |
@@ -29,7 +29,7 @@ Odpowiedź to wiersz `STAN ILE_WYSŁAĆ ILE_DANYCH`, a po nim bajty do wysłania
 
 Certyfikat i nazwa serwera są sprawdzane zawsze, zanim stan zmieni się na 1. Nie da się tego wyłączyć.
 
-Nazwa bez kropki, która kończy się cyfrą, np. `db1`, jeszcze nie działa: sotls 0.0.1 bierze ją za adres IP i zawsze odrzuca certyfikat. Podaj pełną nazwę, np. `db1.firma.pl`, albo adres IPv4.
+Nazwa bez kropki, która kończy się cyfrą, np. `db1`, jeszcze nie działa: sotls 0.0.1 bierze ją za adres IP i zawsze odrzuca certyfikat. Podaj pełną nazwę, np. `db1.webid.pl`, albo adres IPv4.
 
 ## Zaufane certyfikaty
 

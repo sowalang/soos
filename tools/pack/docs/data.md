@@ -11,7 +11,7 @@ Program na soos może czytać pliki i bazę SQLite, ale na razie nic nie zapisze
 | `files = { type = "Files", dir = "data" }` | `read:/data/` |
 | `db = { type = "Db", url = "sqlite:shop.db" }` | `read:/shop.db` |
 | `pages = { type = "Files", static = "impl/pages" }` | żadne, bo te pliki są w środku programu |
-| `db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", ca = "certs/ca.pem" }` | `read:/certs/ca.pem` i [`host:db.firma.pl:5432`](project.md#serwer-z-którym-łączy-się-program) |
+| `db = { type = "Tcp", url = "postgres://db.webid.pl:5432/sklep", ca = "certs/ca.pem" }` | `read:/certs/ca.pem` i [`host:db.webid.pl:5432`](project.md#serwer-z-którym-łączy-się-program) |
 
 Konkretne pliki, katalogi i maski wpisuje człowiek. Ta lista zastępuje prawa do czytania z tabeli. Zostaje tylko plik `ca`, bo bez niego program nie połączy się z serwerem:
 
@@ -35,7 +35,7 @@ Plików jest najwyżej 4096, a ścieżka ma najwyżej 239 bajtów.
 Login do bazy stoi w pliku `.env` obok `sowa.toml`, a w `sowa.toml` jest tylko nazwa zmiennej:
 
 ```toml
-db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep", login_env = "DB_LOGIN", ca = "certs/ca.pem" }
+db = { type = "Tcp", url = "postgres://db.webid.pl:5432/sklep", login_env = "DB_LOGIN", ca = "certs/ca.pem" }
 ```
 
 ```

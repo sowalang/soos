@@ -76,10 +76,10 @@ fn with_tcp(url: String, more: String) -> String
   return with_resources("db = { type = \"Tcp\", url = \"" + url + "\"" + more + " }\n")
 
 test Baza przez Tcp daje prawo do jednego serwera i do certyfikatu
-  toml = with_resources("web = { type = \"Server\", listen = \"0.0.0.0:80\" }\ndb = { type = \"Tcp\", url = \"postgres://db.firma.pl:5432/sklep?statement_timeout=5s\", login_env = \"DB_LOGIN\", ca = \"certs/ca.pem\" }\n")
-  read_project(toml) == Project(name: "site", rights: ["port:80", "host:db.firma.pl:5432", "read:/certs/ca.pem"])
+  toml = with_resources("web = { type = \"Server\", listen = \"0.0.0.0:80\" }\ndb = { type = \"Tcp\", url = \"postgres://db.webid.pl:5432/sklep?statement_timeout=5s\", login_env = \"DB_LOGIN\", ca = \"certs/ca.pem\" }\n")
+  read_project(toml) == Project(name: "site", rights: ["port:80", "host:db.webid.pl:5432", "read:/certs/ca.pem"])
   // Lista człowieka zmienia prawa do plików, ale bez certyfikatu program nie połączyłby się z bazą.
-  read_project(toml + "files = { type = \"Files\", dir = \".\" }\n[soos]\nread = [\"a.csv\"]\n") == Project(name: "site", rights: ["port:80", "host:db.firma.pl:5432", "read:/a.csv", "read:/certs/ca.pem"])
+  read_project(toml + "files = { type = \"Files\", dir = \".\" }\n[soos]\nread = [\"a.csv\"]\n") == Project(name: "site", rights: ["port:80", "host:db.webid.pl:5432", "read:/a.csv", "read:/certs/ca.pem"])
 
 test Dwie bazy na jednym serwerze to jedno prawo
   one = "a = { type = \"Tcp\", url = \"postgres://10.0.0.5:5432/a\", ca = \"ca.pem\" }\n"
@@ -88,26 +88,26 @@ test Dwie bazy na jednym serwerze to jedno prawo
   read_project(with_resources(one + two + three)) == Project(name: "site", rights: ["host:10.0.0.5:5432", "host:10.0.0.5:5433", "read:/ca.pem"])
 
 test Tcp bez pliku ca odpada, bo nie byłoby czemu ufać
-  read_project(with_tcp("postgres://db.firma.pl:5432/a", "")) is Unfit
-  read_project(with_tcp("postgres://db.firma.pl:5432/a", ", ca = \"\"")) is Unfit
-  read_project(with_tcp("postgres://db.firma.pl:5432/a", ", ca = \"../ca.pem\"")) is Unfit
+  read_project(with_tcp("postgres://db.webid.pl:5432/a", "")) is Unfit
+  read_project(with_tcp("postgres://db.webid.pl:5432/a", ", ca = \"\"")) is Unfit
+  read_project(with_tcp("postgres://db.webid.pl:5432/a", ", ca = \"../ca.pem\"")) is Unfit
 
 fn server_in(url: String) -> String
   desc Prawo do serwera z adresu `url` albo „nie”.
-  example server_in("postgres://db.firma.pl:5432/sklep") == "host:db.firma.pl:5432"
-  example server_in("postgres://db.firma.pl:5432") == "host:db.firma.pl:5432"
-  example server_in("postgres://db.firma.pl:5432?a=b") == "host:db.firma.pl:5432"
-  example server_in("postgres://db.firma.pl:5432#a") == "host:db.firma.pl:5432"
-  example server_in("postgres://jan@db.firma.pl:5432/a") == "host:db.firma.pl:5432"
+  example server_in("postgres://db.webid.pl:5432/sklep") == "host:db.webid.pl:5432"
+  example server_in("postgres://db.webid.pl:5432") == "host:db.webid.pl:5432"
+  example server_in("postgres://db.webid.pl:5432?a=b") == "host:db.webid.pl:5432"
+  example server_in("postgres://db.webid.pl:5432#a") == "host:db.webid.pl:5432"
+  example server_in("postgres://jan@db.webid.pl:5432/a") == "host:db.webid.pl:5432"
   // To, co stoi za ukośnikiem, pytajnikiem i kratką, nie jest już serwerem.
-  example server_in("postgres://db.firma.pl:5432/x@inny.pl:1") == "host:db.firma.pl:5432"
-  example server_in("postgres://db.firma.pl:5432?x@inny.pl:1") == "host:db.firma.pl:5432"
-  example server_in("postgres://db.firma.pl:5432#x@inny.pl:1") == "host:db.firma.pl:5432"
+  example server_in("postgres://db.webid.pl:5432/x@inny.pl:1") == "host:db.webid.pl:5432"
+  example server_in("postgres://db.webid.pl:5432?x@inny.pl:1") == "host:db.webid.pl:5432"
+  example server_in("postgres://db.webid.pl:5432#x@inny.pl:1") == "host:db.webid.pl:5432"
   example server_in("postgres://a:65535/a") == "host:a:65535"
   example server_in("postgres://a:65536/a") == "nie"
   example server_in("postgres://a:0/a") == "nie"
   example server_in("postgres://a/a") == "nie"
-  example server_in("postgres://Db.firma.pl:5432/a") == "nie"
+  example server_in("postgres://Db.webid.pl:5432/a") == "nie"
   example server_in("postgres://db..pl:5432/a") == "nie"
   example server_in("postgres://db.:5432/a") == "nie"
   example server_in("postgres://-db:5432/a") == "nie"
@@ -116,7 +116,7 @@ fn server_in(url: String) -> String
   example server_in("postgres://*:5432/a") == "nie"
   example server_in("postgres://moja_baza:5432/a") == "nie"
   example server_in("postgres://a +port:443:5432/a") == "nie"
-  example server_in("db.firma.pl:5432") == "nie"
+  example server_in("db.webid.pl:5432") == "nie"
   example server_in("") == "nie"
   example server_in("postgres://localhost:5432/a") == "nie"
   example server_in("postgres://127.0.0.1:5432/a") == "nie"
