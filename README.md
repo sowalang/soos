@@ -37,7 +37,7 @@ Zamiast `examples/site` podaj katalog swojego projektu w Sowie. W `sowa.toml` se
 web = { type = "Server", listen = "0.0.0.0:80", static = "impl/public" }
 ```
 
-Program może używać serwera, zegara, losowości i terminala oraz czytać pliki i bazę SQLite. Zapisu i połączeń wychodzących [jeszcze nie ma](tools/pack/docs/project.md#co-się-nie-nada).
+Program może używać serwera, zegara, losowości i terminala oraz czytać pliki, bazę SQLite i [PostgreSQL](#postgresql-do-czytania). Zapisu do plików i do SQLite [jeszcze nie ma](tools/pack/docs/project.md#co-się-nie-nada).
 
 ### Baza i pliki do czytania
 
@@ -60,6 +60,21 @@ Gotowy przykład to sklep z bazą i raportami:
 ./soos image examples/catalog catalog.img
 ./soos run catalog.img
 ```
+
+### PostgreSQL do czytania
+
+Baza stoi na innym serwerze, a program pyta ją przez TLS 1.3:
+
+```toml
+[resources]
+db = { type = "Tcp", url = "postgres://db.firma.pl:5432/sklep?statement_timeout=5s", login_env = "DB_LOGIN", ca = "certs/ca.pem", only = ["postgres"] }
+```
+
+Przed podpisem widzisz nowe prawo, np. `+host:db.firma.pl:5432`. Z innym serwerem ani portem program się nie połączy, bo pilnuje tego jądro. Login stoi w pliku `.env` obok `sowa.toml` i trafia [tylko do obrazu](tools/pack/docs/data.md#hasła), a nigdy do paczki.
+
+**To, że program tylko czyta, zapewnia baza.** Daj mu użytkownika z samym `select`. Gotowy przykład z takim użytkownikiem jest w [examples/orders](examples/orders/README.md).
+
+**Na razie tylko do dev.** Szyfruje [sotls](https://github.com/sowalang/sotls), biblioteka w Sowie, której nikt nie audytował. Do produkcji rozważamy AWS-LC. Działa w [osobnym programie bez żadnych praw](tls/docs/tls.md).
 
 ## Na prawdziwym serwerze
 
@@ -100,20 +115,24 @@ Wpisz `help`. Paczki bez podpisu (`tools/pack`) wkładasz do `inbox`, a zgodę d
 - `soos`: skrypt, który uruchamia to, co niżej.
 - `tools/pack`: robi z programu paczkę, a z paczki obraz dysku ([program](tools/pack/docs/project.md), [dane](tools/pack/docs/data.md), [obraz](tools/pack/docs/disk.md)).
 - `tools/sign`: klucz i podpisy.
+- `tls/`: [program, który szyfruje](tls/docs/tls.md) połączenia innych programów.
 - `tools/web`: składa [stronę z soos](tools/web/docs/page.md) w jeden plik.
 - `web/`: procesor w C, który działa w przeglądarce, oraz maszyna i strona w JavaScripcie. `sh web/test.sh soos.html` porównuje procesor z procesorem Maca i sprawdza gotową stronę w Node.
 - `examples/site`: przykładowa strona.
 - `examples/catalog`: sklep, który czyta bazę i pliki CSV. `examples/catalog/seed` wpisuje do bazy produkty.
+- `examples/orders`: strona z zamówieniami [z PostgreSQL](examples/orders/README.md).
 - `examples/browser`: soos na gotowej stronie, do otwarcia w przeglądarce.
-- `boot/`: jądro, sieć, biblioteka programów i maszyny. To C i asembler, bo Sowa nie ma dostępu do sprzętu. `sh boot/test.sh` sprawdza losowymi danymi sieć, pamięć, prawa do plików i czytnik SQLite.
+- `boot/`: jądro, sieć, biblioteka programów i maszyny. To C i asembler, bo Sowa nie ma dostępu do sprzętu. `sh boot/test.sh` sprawdza losowymi danymi sieć, pamięć, prawa do plików, czytnik SQLite i rozmowę z programem od TLS.
 
 ## Zmiany
 
-W każdym projekcie Sowy, który zmieniasz (`.`, `libraries/lms`, `tools/pack`, `tools/sign`, `tools/web`, `examples/site`, `examples/catalog`, `examples/catalog/seed`), uruchom `sowa check`, `sowa test` i `sowa review --base main`. Wynik wklej do opisu PR według [zasad Sowy](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
+W każdym projekcie Sowy, który zmieniasz (`.`, `libraries/lms`, `tls`, `tools/pack`, `tools/sign`, `tools/web`, `examples/site`, `examples/catalog`, `examples/catalog/seed`, `examples/orders`), uruchom `sowa check`, `sowa test` i `sowa review --base main`. Wynik wklej do opisu PR według [zasad Sowy](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
 
 ## Czego brakuje
 
-- HTTPS, IPv6, zapisu do plików i bazy oraz połączeń wychodzących. Prawa `folder` i `host` są sprawdzane przy instalacji, ale program nie ma jeszcze jak ich użyć.
+- HTTPS dla stron, IPv6 oraz zapisu do plików i SQLite. Prawo `folder` jest sprawdzane przy instalacji, ale program nie ma jeszcze jak go użyć.
+- Połączeń wychodzących innych niż `Tcp`, np. `Http`.
+- TLS do produkcji. Ten jest na razie tylko do dev, a rozważamy AWS-LC.
 - Próby w chmurze i na prawdziwym sprzęcie. Procesory x86 nie są obsługiwane.
 - Ochrony przed kimś, kto ma dostęp do dysku serwera. Może po restarcie ukryć najnowsze paczki.
 - Próby nowej wersji przed podmianą i samoczynnego powrotu, gdy się zepsuje.

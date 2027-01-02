@@ -70,3 +70,100 @@ test Maska ma najwyżej 200 znaków razem z początkowym ukośnikiem
   longest = to_hex(with_zeros(bytes([]), 99)) + "a"
   read_project(with_files("read = [\"" + longest + "\"]")) == Project(name: "site", rights: ["read:/" + longest])
   read_project(with_files("read = [\"" + longest + "a\"]")) is Unfit
+
+fn with_tcp(url: String, more: String) -> String
+  desc Program z jednym zasobem Tcp pod adresem `url` i z tym, co stoi w `more`.
+  return with_resources("db = { type = \"Tcp\", url = \"" + url + "\"" + more + " }\n")
+
+test Baza przez Tcp daje prawo do jednego serwera i do certyfikatu
+  toml = with_resources("web = { type = \"Server\", listen = \"0.0.0.0:80\" }\ndb = { type = \"Tcp\", url = \"postgres://db.firma.pl:5432/sklep?statement_timeout=5s\", login_env = \"DB_LOGIN\", ca = \"certs/ca.pem\" }\n")
+  read_project(toml) == Project(name: "site", rights: ["port:80", "host:db.firma.pl:5432", "read:/certs/ca.pem"])
+  // Lista człowieka zmienia prawa do plików, ale bez certyfikatu program nie połączyłby się z bazą.
+  read_project(toml + "files = { type = \"Files\", dir = \".\" }\n[soos]\nread = [\"a.csv\"]\n") == Project(name: "site", rights: ["port:80", "host:db.firma.pl:5432", "read:/a.csv", "read:/certs/ca.pem"])
+
+test Dwie bazy na jednym serwerze to jedno prawo
+  one = "a = { type = \"Tcp\", url = \"postgres://10.0.0.5:5432/a\", ca = \"ca.pem\" }\n"
+  two = "b = { type = \"Tcp\", url = \"postgres://10.0.0.5:5432/b\", ca = \"ca.pem\" }\n"
+  three = "c = { type = \"Tcp\", url = \"postgres://10.0.0.5:5433/b\", ca = \"ca.pem\" }\n"
+  read_project(with_resources(one + two + three)) == Project(name: "site", rights: ["host:10.0.0.5:5432", "host:10.0.0.5:5433", "read:/ca.pem"])
+
+test Tcp bez pliku ca odpada, bo nie byłoby czemu ufać
+  read_project(with_tcp("postgres://db.firma.pl:5432/a", "")) is Unfit
+  read_project(with_tcp("postgres://db.firma.pl:5432/a", ", ca = \"\"")) is Unfit
+  read_project(with_tcp("postgres://db.firma.pl:5432/a", ", ca = \"../ca.pem\"")) is Unfit
+
+fn server_in(url: String) -> String
+  desc Prawo do serwera z adresu `url` albo „nie”.
+  example server_in("postgres://db.firma.pl:5432/sklep") == "host:db.firma.pl:5432"
+  example server_in("postgres://db.firma.pl:5432") == "host:db.firma.pl:5432"
+  example server_in("postgres://db.firma.pl:5432?a=b") == "host:db.firma.pl:5432"
+  example server_in("postgres://db.firma.pl:5432#a") == "host:db.firma.pl:5432"
+  example server_in("postgres://jan@db.firma.pl:5432/a") == "host:db.firma.pl:5432"
+  // To, co stoi za ukośnikiem, pytajnikiem i kratką, nie jest już serwerem.
+  example server_in("postgres://db.firma.pl:5432/x@inny.pl:1") == "host:db.firma.pl:5432"
+  example server_in("postgres://db.firma.pl:5432?x@inny.pl:1") == "host:db.firma.pl:5432"
+  example server_in("postgres://db.firma.pl:5432#x@inny.pl:1") == "host:db.firma.pl:5432"
+  example server_in("postgres://a:65535/a") == "host:a:65535"
+  example server_in("postgres://a:65536/a") == "nie"
+  example server_in("postgres://a:0/a") == "nie"
+  example server_in("postgres://a/a") == "nie"
+  example server_in("postgres://Db.firma.pl:5432/a") == "nie"
+  example server_in("postgres://db..pl:5432/a") == "nie"
+  example server_in("postgres://db.:5432/a") == "nie"
+  example server_in("postgres://-db:5432/a") == "nie"
+  example server_in("postgres://db-:5432/a") == "nie"
+  example server_in("postgres://[::1]:5432/a") == "nie"
+  example server_in("postgres://*:5432/a") == "nie"
+  example server_in("postgres://moja_baza:5432/a") == "nie"
+  example server_in("postgres://a +port:443:5432/a") == "nie"
+  example server_in("db.firma.pl:5432") == "nie"
+  example server_in("") == "nie"
+  example server_in("postgres://localhost:5432/a") == "nie"
+  example server_in("postgres://127.0.0.1:5432/a") == "nie"
+  example server_in("postgres://127.pl:5432/a") == "nie"
+  match read_project(with_tcp(url, ", ca = \"ca.pem\""))
+    Unfit => return "nie"
+    Project p => return at(p.rights, 0)
+
+test Nazwa serwera ma najwyżej 63 znaki w części i 253 razem
+  part = to_hex(with_zeros(bytes([]), 31)) + "a"
+  server_in("postgres://" + part + ":1/a") == "host:" + part + ":1"
+  server_in("postgres://" + part + "a:1/a") == "nie"
+  long = part + "." + part + "." + part + "." + drop_prefix(part, "00")
+  len(long) == 253
+  server_in("postgres://" + long + ":1/a") == "host:" + long + ":1"
+  server_in("postgres://" + long + "a:1/a") == "nie"
+
+test Serwerów jest najwyżej osiem
+  rows = [0, 1, 2, 3, 4, 5, 6, 7].map(i => "r" + to_string(i) + " = { type = \"Tcp\", url = \"postgres://db" + to_string(i) + ":1/a\", ca = \"ca.pem\" }")
+  toml = with_resources(join(rows, "\n") + "\n")
+  len((read_project(toml) as Project or Project(name: "", rights: [])).rights) == 9
+  read_project(toml + "x = { type = \"Tcp\", url = \"postgres://db8:1/a\", ca = \"ca.pem\" }\n") == Unfit(why: "program może się łączyć najwyżej z 8 serwerami")
+
+test PostgreSQL przez Db odpada z podpowiedzią, a nie po cichu
+  read_project(with_resources("db = { type = \"Db\", url = \"postgres://db:5432/a\" }")) == Unfit(why: "Db na soos to na razie tylko baza z pliku, np. url = \"sqlite:shop.db\". PostgreSQL przeczytasz przez zasób Tcp i bibliotekę postgres")
+
+fn secrets_of(env: String) -> String
+  desc Hasła programu, który ma login do bazy i ziarno, z pliku .env o treści `env`. Gdy się nie da, powód.
+  toml = with_resources("# db = { login_env = \"OLD\" }\ndb = { type = \"Tcp\", login_env = \"LOGIN\" }\ncopy = { type = \"Tcp\", login_env = \"LOGIN\" }\nrandom = { type = \"Random\", seed_env = \"SEED\" }\n") + "[resources.test]\ndb = { type = \"Tcp\", login_env = \"TEST\" }\n"
+  match secrets(toml, env)
+    Unfit u => return u.why
+    String s => return s
+
+test Z .env wychodzą tylko potrzebne zmienne, każda raz
+  secrets_of("LOGIN=jan:a=b c\nOLD=1\nTEST=2\nLOGINS=3\nSEED=x\n") == "LOGIN=jan:a=b c\nSEED=x\n"
+  secrets_of("LOGIN=jan:a\n") == "w .env brakuje SEED"
+  secrets_of("#LOGIN=jan:a\nSEED=x\n") == "w .env brakuje LOGIN"
+  secrets(with_resources("clock = { type = \"Clock\" }"), "A=1\n") == ""
+
+test Plik .env czyta się tak jak w powłoce
+  secrets_of("export LOGIN=\"jan:a b\"\r\n SEED='x'\n") == "LOGIN=jan:a b\nSEED=x\n"
+  secrets_of("LOGIN=stare\nSEED=x\nLOGIN=nowe\n") == "LOGIN=nowe\nSEED=x\n"
+  // Cudzysłów w środku hasła jest jego częścią.
+  secrets_of("LOGIN=jan:a\"b\"c\nSEED=\n") == "LOGIN=jan:a\"b\"c\nSEED=\n"
+
+test Hasła mają razem najwyżej 4000 bajtów
+  toml = with_resources("db = { type = \"Tcp\", login_env = \"L\" }")
+  most = to_hex(with_zeros(bytes([]), 1998)) + "a"
+  secrets(toml, "L=" + most) == "L=" + most + "\n"
+  secrets(toml, "L=" + most + "a") == Unfit(why: "zmienne z .env mają razem najwyżej 4000 bajtów")

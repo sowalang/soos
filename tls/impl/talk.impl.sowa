@@ -1,0 +1,62 @@
+fn opened(host: String, certificates: String, utc: DateTime, seed: sotls.Seed) -> sotls.Turn | Failed
+  name = host as sotls.HostName or return Failed(why: "nazwa serwera ma być małymi literami albo adresem IPv4")
+  var pem = ""
+  for certificate in split(certificates, ",")
+    der = lms.read_hex(certificate) as Bytes or return Failed(why: "złe pytanie")
+    pem = pem + "-----BEGIN CERTIFICATE-----\n" + crypto.base64(der) + "\n-----END CERTIFICATE-----\n"
+  trusted = sotls.trusted(pem) as sotls.Trusted or return Failed(why: "plik ca nie ma żadnego certyfikatu, który da się przyjąć")
+  return sotls.unaudited_client(name, trusted, utc, seed)
+
+fn went(client: sotls.Client, command: String, data: Bytes) -> sotls.Turn | Failed
+  if command == "send"
+    ready = client as sotls.ReadyClient or return Failed(why: "połączenie nie jest jeszcze gotowe")
+    return sotls.sent(ready, data)
+  match sotls.received(client, data)
+    sotls.Turn t => return t
+    sotls.TlsError e => return Failed(why: why_text(e))
+
+fn why_text(error: sotls.TlsError) -> String
+  example why_text(sotls.WrongName) == "certyfikat serwera jest na inną nazwę"
+  example why_text(sotls.OutOfDate) == "certyfikat serwera wygasł albo jeszcze nie obowiązuje"
+  example why_text(sotls.Refused(code: 40)) == "serwer przerwał połączenie, alarm 40"
+  match error
+    sotls.BadCertificate => return "certyfikat serwera jest zepsuty albo za słaby"
+    sotls.WrongName => return "certyfikat serwera jest na inną nazwę"
+    sotls.OutOfDate => return "certyfikat serwera wygasł albo jeszcze nie obowiązuje"
+    sotls.UnknownIssuer => return "certyfikatu serwera nie podpisał urząd z pliku ca"
+    sotls.BadMessage => return "serwer odpowiada czymś, co nie jest TLS 1.3"
+    sotls.Tampered => return "ktoś zmienił dane po drodze"
+    sotls.OldTls => return "serwer nie ma TLS 1.3"
+    sotls.NoCommonCipher => return "serwer nie ma szyfru ChaCha20-Poly1305 albo krzywej P-256"
+    sotls.WrongKey => return "serwer nie ma klucza do swojego certyfikatu"
+    sotls.Refused r => return "serwer przerwał połączenie, alarm " + to_string(r.code)
+
+fn replied(clients: Map<String, sotls.Client>, question: String, utc: DateTime, seed: sotls.Seed) -> Reply
+  // Puste słowa na końcu, żeby za krótkie pytanie też miało wszystkie części.
+  words = split(question + "   ", " ")
+  id = at(words, 1)
+  answer = answered(get(clients, id), words, utc, seed)
+  match answer
+    Failed => return Reply(clients: drop_key(clients, id), wire: to_wire(answer))
+    sotls.Turn t => return Reply(clients: put(clients, id, t.client), wire: to_wire(answer))
+
+fn answered(known: sotls.Client | NoKey, words: List<String>, utc: DateTime, seed: sotls.Seed) -> sotls.Turn | Failed
+  command = at(words, 0)
+  if command == "open"
+    return opened(at(words, 2), at(words, 3), utc, seed)
+  client = known as sotls.Client or return Failed(why: "nie ma takiego połączenia")
+  if command == "close"
+    return Failed(why: "nie ma już tego połączenia")
+  return went(client, command, lms.read_hex(at(words, 2)) as Bytes or bytes([]))
+
+fn to_wire(answer: sotls.Turn | Failed) -> Bytes
+  match answer
+    Failed f => return to_bytes("3 0 0 " + f.why + "\n")
+    sotls.Turn t => return to_bytes(state_of(t.client) + " " + to_string(len(t.send)) + " " + to_string(len(t.data)) + "\n") + t.send + t.data
+
+fn state_of(client: sotls.Client) -> String
+  if client.is_closed
+    return "2"
+  if client.step is sotls.Connected
+    return "1"
+  return "0"

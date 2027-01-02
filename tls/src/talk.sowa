@@ -1,0 +1,24 @@
+desc Jedno pytanie programu o jedno połączenie i odpowiedź na nie.
+why tls.md#rozmowa
+
+type TalkError = Failed(why: String)
+  desc Połączenia nie da się dalej używać. Powód czyta człowiek.
+
+fn opened(host: String, certificates: String, utc: DateTime, seed: sotls.Seed) -> sotls.Turn | Failed
+  desc Zaczyna połączenie z serwerem `host`. Certyfikaty, którym ufa program, są w DER, szesnastkowo, po przecinku.
+
+fn went(client: sotls.Client, command: String, data: Bytes) -> sotls.Turn | Failed
+  desc Krok połączenia: recv to bajty, które przyszły od serwera, a send to dane programu do zaszyfrowania.
+
+type Reply
+  desc Odpowiedź na jedno pytanie i połączenia, które po nim zostają. Zepsute połączenie znika, a innych to nie rusza.
+
+  clients: Map<String, sotls.Client>
+  wire: Bytes
+
+fn replied(clients: Map<String, sotls.Client>, question: String, utc: DateTime, seed: sotls.Seed) -> Reply
+  desc Odpowiedź jest na każde pytanie, także na źle zapisane, bo bez niej drugi program czekałby bez końca.
+
+fn to_wire(answer: sotls.Turn | Failed) -> Bytes
+  desc Nagłówek i bajty: stan, ile bajtów wysłać serwerowi, ile jest danych dla programu i ewentualnie powód błędu.
+  example to_wire(Failed(why: "serwer nie ma TLS 1.3")) == to_bytes("3 0 0 serwer nie ma TLS 1.3\n")

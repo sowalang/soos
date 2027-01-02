@@ -1,0 +1,10 @@
+fn test_db(sent: Bytes) -> Bytes
+  return postgres.fake(sent, [
+    postgres.Answer(sql: "select number, customer, total from orders order by number desc limit 20", values: [], columns: ["number", "customer", "total"], rows: [[2, "Ewa <b>", 120], [1, "Jan", 35]]),
+  ])
+
+test Strona pokazuje zamówienia z bazy
+  page = handle(Request(path: "/"), db, terminal) as Ok
+  text = to_string(page.body)
+  contains(text, "<tr><td>2<td>Ewa &lt;b&gt;<td>120 zł</tr>") == true
+  contains(text, "<tr><td>1<td>Jan<td>35 zł</tr>") == true

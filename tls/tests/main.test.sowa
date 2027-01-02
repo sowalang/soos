@@ -1,0 +1,10 @@
+test Na każde pytanie jest odpowiedź, także na za krótkie i dziwne, bo bez niej drugi program czekałby bez końca
+  none = "3 0 0 nie ma takiego połączenia\n"
+  for question in ["recv 1 00\n", "send 1 00\n", "close 1\n", "\n", "recv\n", "abc\n"]
+    r = run_main(input: question)
+    r.output == none
+    r.code == 0
+  run_main(input: "open\n").output == "3 0 0 nazwa serwera ma być małymi literami albo adresem IPv4\n"
+  run_main(input: "open 1 db\n").output == "3 0 0 plik ca nie ma żadnego certyfikatu, który da się przyjąć\n"
+  run_main(input: "recv 1 00\nsend 1 00\n").output == none + none
+  run_main(input: "").output == ""

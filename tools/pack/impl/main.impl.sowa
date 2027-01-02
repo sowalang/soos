@@ -2,12 +2,16 @@ fn main(terminal: Terminal, files: Files)
   args = terminal.args()
   if len(args) > 1 && at(args, 0) == "files"
     list_files(from(args, 1), terminal, files)
+  else if len(args) == 3 && at(args, 0) == "secrets"
+    write_secrets(at(args, 1), at(args, 2), terminal, files)
+  else if len(args) == 4 && at(args, 0) == "add"
+    add_program(at(args, 1), at(args, 2), at(args, 3), terminal, files)
   else
     make(args, terminal, files)
 
 fn make(args: List<String>, terminal: Terminal, files: Files)
   if len(args) < 5
-    terminal.write_error("użycie: pack PROGRAM BIBLIOTEKA WYNIK deploy NAZWA WERSJA PRAWA\n        pack app SOWA.TOML PROGRAM BIBLIOTEKA KLUCZ WYNIK [new]\n        pack files PRAWO...\n        pack disk JĄDRO SOOS KLUCZ WYNIK PACZKA... [KATALOG/]\n")
+    terminal.write_error("użycie: pack PROGRAM BIBLIOTEKA WYNIK deploy NAZWA WERSJA PRAWA\n        pack app SOWA.TOML PROGRAM BIBLIOTEKA KLUCZ WYNIK [new]\n        pack files PRAWO...\n        pack secrets SOWA.TOML .ENV\n        pack add PACZKA PROGRAM BIBLIOTEKA\n        pack disk JĄDRO SOOS KLUCZ WYNIK PACZKA... [KATALOG/]\n")
     terminal.exit(1)
   if at(args, 0) == "disk"
     make_disk(args, terminal, files)
@@ -44,6 +48,18 @@ fn pack(program: String, library: String, to: String, line: String, terminal: Te
     StrangeProgram => fail("to nie jest program z sowa build na Apple Silicon", terminal)
     TooManyParts => fail("program ma za dużo kawałków", terminal)
     Bytes b => save(to, to_bytes(line + "\n") + b, terminal, files)
+
+// Dopisuje za programem drugi, który ma działać razem z nim: ten od TLS.
+fn add_program(package: String, program: String, library: String, terminal: Terminal, files: Files)
+  match image(load(program, files), load(library, files))
+    StrangeProgram => fail("to nie jest program z sowa build na Apple Silicon", terminal)
+    TooManyParts => fail("program ma za dużo kawałków", terminal)
+    Bytes b => save(package, load(package, files) + b, terminal, files)
+
+fn write_secrets(toml: String, env: String, terminal: Terminal, files: Files)
+  match secrets(files.read(toml) as String or "", files.read(env) as String or "")
+    Unfit u => fail(u.why, terminal)
+    String rows => terminal.write(rows)
 
 // Numer wersji to numer podpisu, który ta paczka dostanie, plus 1, więc rośnie sam. W katalogu klucza agreed/NAZWA to prawa,
 // które serwer już zna: porty jako same liczby, reszta całym słowem. Z new serwera jeszcze nie ma, więc wszystkie są nowe.
@@ -100,7 +116,8 @@ fn find(mask: String, files: Files) -> List<String>
 
 fn load_folder(folder: String, terminal: Terminal, files: Files) -> List<StoredFile>
   var stored = []
-  for path in walk(folder, files)
+  // Katalog .env ma po jednym pliku z hasłami na program. Jądro daje go tylko temu programowi.
+  for path in walk(folder, files) + walk(folder + "/.env", files)
     match files.read_bytes("." + path)
       Bytes b => stored = stored + [StoredFile(path: drop_prefix(path, folder), content: b)]
       FileError => fail("nie można przeczytać pliku " + path, terminal)

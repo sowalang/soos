@@ -2,7 +2,7 @@ desc Czyta sowa.toml programu i układa z niego polecenie dla soos.
 why project.md#polecenie-z-sowatoml
 
 type Project
-  desc Nazwa programu i prawa, których potrzebuje, np. port:80 albo read:/data/.
+  desc Nazwa programu i prawa, których potrzebuje, np. port:80, read:/data/ albo host:db.firma.pl:5432.
 
   name: String
   rights: List<String>
@@ -16,6 +16,13 @@ fn read_project(toml: String) -> Project | Unfit
   example read_project("[project]\nname = \"site\"\n[resources]\nweb = { type = \"Server\", listen = \"0.0.0.0:80\" }") == Project(name: "site", rights: ["port:80"])
   example read_project("[project]\nname = \"site\"\n[resources]\ndb = { type = \"Db\", url = \"sqlite:shop.db\" }") == Project(name: "site", rights: ["read:/shop.db"])
   example read_project("[project]\nname = \"site\"\n[resources]\nmail = { type = \"Http\" }") == Unfit(why: "soos nie ma jeszcze zasobu Http")
+
+fn secrets(toml: String, env: String) -> String | Unfit
+  desc Z pliku .env tylko te zmienne, których program używa: z login_env i seed_env w sowa.toml.
+  why data.md#hasła
+
+  example secrets("[resources]\ndb = { type = \"Tcp\", login_env = \"DB_LOGIN\" }", "DB_LOGIN=jan:abc\nMAIL=x\n") == "DB_LOGIN=jan:abc\n"
+  example secrets("[resources]\ndb = { type = \"Tcp\", login_env = \"DB_LOGIN\" }", "") == Unfit(why: "w .env brakuje DB_LOGIN")
 
 fn order(project: Project, version: Int, agreed: List<String>) -> String
   desc Linia polecenia. Znak + dostają prawa, których nie ma wśród agreed, czyli nowe dla człowieka.

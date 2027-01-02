@@ -21,3 +21,23 @@ test Praw do czytania może być najwyżej osiem
   eight = "deploy shop 1 port:80 read:/a read:/b read:/c read:/d read:/e read:/f read:/g read:/h"
   read_order(to_bytes(eight + "\nx")) is Deploy
   read_order(to_bytes(eight + " +read:/i\nx")) == BadOrder
+
+test Prawo do łączenia się wskazuje serwer i port, a bez portu chodzi o 443
+  order = read_order(to_bytes("deploy shop 1 host:bank.pl +host:db.firma.pl:5432 host:10.0.0.5:1 host:a.pl:443\nx")) as Deploy
+  order.package.agreed == [HostPort(name: "db.firma.pl", port: 5432)]
+  order.package.release.rights == [Host(name: "bank.pl"), HostPort(name: "db.firma.pl", port: 5432), HostPort(name: "10.0.0.5", port: 1), Host(name: "a.pl")]
+  order.package.release.rights.map(r => right_text(r)) == ["łączy się z bank.pl", "łączy się z db.firma.pl na porcie 5432", "łączy się z 10.0.0.5 na porcie 1", "łączy się z a.pl"]
+
+test Zły port albo nazwa serwera nie jest prawem
+  for right in ["host:", "host::5432", "host:a.pl:", "host:a.pl:0", "host:a.pl:65536", "host:a.pl:x", "host:a.pl:1:2", "host:A.pl:1", "host:-a:1", "host:*.pl:443", "host:a_b:1", "port:80:81", "read:/a:1"]
+    read_order(to_bytes("deploy shop 1 " + right + "\nx")) == BadOrder
+  ten = "abcdefghij"
+  fifty = ten + ten + ten + ten + ten
+  longest = fifty + fifty + fifty + fifty + fifty + "abc"
+  read_order(to_bytes("deploy shop 1 host:" + longest + ":1\nx")) is Deploy
+  read_order(to_bytes("deploy shop 1 host:" + longest + "d:1\nx")) == BadOrder
+
+test Serwerów może być najwyżej osiem
+  eight = "deploy shop 1 port:80 host:a host:b host:c host:d host:e:1 host:f:1 host:g:1 host:h:1"
+  read_order(to_bytes(eight + "\nx")) is Deploy
+  read_order(to_bytes(eight + " +host:i:1\nx")) == BadOrder

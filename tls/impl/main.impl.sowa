@@ -1,0 +1,7 @@
+fn main(terminal: Terminal, clock: Clock, random: Random)
+  var clients = empty_map()
+  for question in terminal.lines()
+    seed = (random.token() + random.token()) as sotls.Seed or return
+    reply = replied(clients, question, clock.utc(), seed)
+    clients = reply.clients
+    terminal.write_bytes(reply.wire)

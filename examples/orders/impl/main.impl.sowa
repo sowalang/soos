@@ -1,0 +1,49 @@
+fn main(web: Server, db: Tcp, terminal: Terminal)
+  web.serve(req => handle(req, db, terminal))
+
+fn handle(req: Request, db: Tcp, terminal: Terminal) -> Response
+  if req.path != "/"
+    return NotFound(body: layout("Nie ma takiej strony", back()))
+  match newest(db)
+    List orders => return Ok(body: layout("Zamówienia", table(orders)))
+    postgres.QueryFailed problem =>
+      terminal.write("baza: " + problem.code + " " + problem.message + "\n")
+      return unavailable()
+    BadRow =>
+      terminal.write("baza: w tabeli orders są wartości, których program nie zna\n")
+      return unavailable()
+    // Powód zapisuje sama Sowa.
+    TcpError => return unavailable()
+
+fn unavailable() -> Response
+  return Unavailable(body: layout("Zamówień teraz nie ma", html"<p>Powód jest w dzienniku serwera.</p>"))
+
+fn back() -> Html
+  return html"
+    <p><a href="/">Zamówienia</a></p>
+    "
+
+type OrdersError = postgres.QueryFailed | TcpError | BadRow
+
+fn newest(db: Tcp) -> List<Order> | OrdersError
+  rows = try postgres.query("select number, customer, total from orders order by number desc limit 20", [], db)
+  return postgres.json(rows) as List<Order> or return BadRow
+
+fn table(orders: List<Order>) -> Html
+  return html"
+    <table>
+    <tr><th>Numer<th>Klient<th>Kwota</tr>
+    {orders.map(o => html"<tr><td>{o.number}<td>{o.customer}<td>{o.total} zł</tr>")}
+    </table>
+    "
+
+fn layout(title: String, content: Html) -> Html
+  return html"
+    <!doctype html>
+    <html lang="pl">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>{title}</title>
+    <link rel="stylesheet" href="/style.css">
+    <main><h1>{title}</h1>{content}</main>
+    "

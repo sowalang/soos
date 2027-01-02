@@ -1,0 +1,16 @@
+[project]
+name = "tls"
+
+[resources]
+terminal = { type = "Terminal" }
+clock = { type = "Clock" }
+random = { type = "Random" }
+
+[resources.test]
+clock = { type = "Clock", now = "2027-01-02T12:00:00" }
+random = { type = "Random", seed = 1 }
+
+[libraries]
+lms = { path = "../libraries/lms" }
+sotls = { git = "https://github.com/sowalang/sotls", version = "0.0.1", commit = "bcc7bfb5c98cf35ee41a29fed6a3918ed9b87e27", hash = "sha384-a5bd50c9680064259e2d3abdc89e407f9a38706056a942f0245bf15c153e932eae869646eee5b6268e01c48815dbedc2" }
+crypto = { git = "https://github.com/sowalang/crypto", version = "0.3.0", commit = "bbff87992bf02e373b93aadb33e45ef82d569015", hash = "sha384-d29388c1c8ef713f0e5cadf0185d93ba02d5c621f8e84c643a167cde768811d87dd0f99962f3720a43b2ab36810e386b" }

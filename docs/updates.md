@@ -16,7 +16,7 @@ deploy shop 2 port:443 +folder:/data
 undo shop
 ```
 
-`deploy` instaluje wersję z podanymi prawami, a `undo` wraca do poprzedniej i nie ma programu. Prawa są cztery: `port:443` (program słucha na porcie), `read:/data/*.csv` (czyta pliki), `folder:/data` (czyta i zapisuje w katalogu) i `host:bank.pl` (łączy się z serwerem).
+`deploy` instaluje wersję z podanymi prawami, a `undo` wraca do poprzedniej i nie ma programu. Prawa są cztery: `port:443` (program słucha na porcie), `read:/data/*.csv` (czyta pliki), `folder:/data` (czyta i zapisuje w katalogu) i `host:db.firma.pl:5432` (łączy się z serwerem).
 
 ## Które pliki czyta program
 
@@ -32,6 +32,12 @@ Prawo `read:` wskazuje pliki na dysku z danymi, także bazę SQLite, bo to jeden
 Gwiazdka to dowolne znaki poza `/`, więc `/data/*.csv` nie sięga do podkatalogów. Ścieżka zaczyna się od `/`, a nazwa w niej nie może zaczynać się od kropki, więc nie da się wyjść w górę przez `..`. Program może mieć najwyżej osiem praw `read:`.
 
 Inne pliki są dla programu tak samo zamknięte jak cudza pamięć: jądro sprawdza prawo przy każdym odczycie.
+
+## Z jakim serwerem program się łączy
+
+Prawo `host:db.firma.pl:5432` pozwala łączyć się z tym jednym serwerem i z tym jednym portem. Bez portu, czyli `host:bank.pl`, chodzi o 443. Zamiast nazwy może być adres, np. `host:10.0.0.5:5432`. Nie ma prawa do wszystkich serwerów ani gwiazdki w nazwie, a program może mieć najwyżej osiem praw `host:`.
+
+Program mówi jądru tylko, z którym serwerem z listy chce się połączyć. O adres z DNS pyta samo jądro, więc program nie połączy się nigdzie indziej, nawet gdy ktoś go przejmie. Czy po drugiej stronie jest prawdziwy serwer, sprawdza dopiero certyfikat TLS, bo odpowiedź DNS da się podrobić.
 
 ## Podpis
 

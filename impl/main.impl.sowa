@@ -43,7 +43,9 @@ fn kernel_rights(rights: List<Right>) -> String
     match right
       Port p => words = words + "port:" + to_string(p.number) + " "
       Read r => words = words + "read:" + r.path + " "
-      _ => words = words
+      Host h => words = words + "host:" + h.name + ":443 "
+      HostPort h => words = words + "host:" + h.name + ":" + to_string(h.port) + " "
+      Folder => words = words
   return words
 
 // Skrzynka podaje paczkę jako wiersz "package" z jej treścią w zapisie szesnastkowym, a jądro serwera wierszem "stopped" mówi, że program padł.

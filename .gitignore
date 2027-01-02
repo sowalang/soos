@@ -10,3 +10,5 @@ server-inbox/
 /*.html
 *.db-wal
 *.db-shm
+.env
+/examples/orders/certs/

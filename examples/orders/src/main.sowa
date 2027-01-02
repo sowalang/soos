@@ -1,0 +1,19 @@
+desc Zamówienia z bazy PostgreSQL na innym serwerze. Strona tylko je pokazuje.
+
+type Order
+  desc Kwota `total` jest w złotych.
+  number: Int
+  customer: String
+  total: Int(value >= 0)
+
+type Request
+  path: String
+
+type Response = Ok(body: Html) | NotFound(body: Html) | Unavailable(body: Html)
+
+fn main(web: Server, db: Tcp, terminal: Terminal)
+  desc Odpowiada na zapytania z przeglądarki.
+
+fn handle(req: Request, db: Tcp, terminal: Terminal) -> Response
+  desc Strona główna to dwadzieścia najnowszych zamówień. Gdy baza odmówi albo nie odpowie, odpowiedzią jest 503, a powód trafia do dziennika.
+  example handle(Request(path: "/nie-ma"), db, terminal) is NotFound
