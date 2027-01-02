@@ -71,6 +71,10 @@ test Zła nazwa serwera to powód, a nie połączenie
   for host in ["", "DB", "a\nb", "::1", "-db"]
     header(test_open(host, server_certificate(), clock)) == "3 0 0 nazwa serwera ma być małymi literami albo adresem IPv4"
 
+test Nazwa bez kropki zakończona cyfrą to nazwa, a nie adres IP
+  start = to_wire(test_open("db1", server_certificate(), clock))
+  contains(to_hex(start), to_hex(to_bytes("db1")))
+
 fn replies(questions: List<String>, clock: Clock) -> List<Bytes>
   desc Odpowiedzi na pytania zadane po kolei, zawsze z tą samą losowością.
   var clients = empty_map()
